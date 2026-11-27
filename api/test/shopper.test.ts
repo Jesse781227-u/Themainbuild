@@ -94,7 +94,7 @@ test('shopper: one match is a single card with the seller link', async () => {
   const s = shopper();
   await s.say('Lekki');
   const r = await s.say('smoky jollof');
-  assert.equal((r[0].content as { interactive: { type: string } }).interactive.type, 'cta_url');
+  assert.equal((r[0].content as unknown as { interactive: { type: string } }).interactive.type, 'cta_url');
   assert.match(r[0].text, /Smoky Jollof Rice[\s\S]*Lekki Kitchen · Lekki[\s\S]*Chat with seller: https:\/\/wa\.me\//);
 });
 
