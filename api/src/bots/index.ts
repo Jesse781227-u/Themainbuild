@@ -4,6 +4,7 @@ import { learnFromOwner } from '../services/owner-examples';
 import type { Handlers } from '../services/router';
 import { handleAdmin } from './admin';
 import { handleShop } from './shop';
+import { handleShopper } from './shopper';
 import type { BotDeps } from './common';
 
 // The owner replied to a customer from the WhatsApp Business app (coexistence echo): the bot goes
@@ -14,6 +15,7 @@ export function createBotHandlers(deps: BotDeps): Handlers {
   return {
     async admin(ctx) { await handleAdmin(ctx, deps); },
     async shop(ctx) { await handleShop(ctx, deps); },
+    async shopper(ctx) { await handleShopper(ctx, deps); },
     async ownerEcho(ctx) {
       const at = new Date().toISOString();
       await ctx.db.set(ctx.db.doc(C.conversations, ctx.conversationId), {

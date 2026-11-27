@@ -7,6 +7,8 @@ META_VERIFY_TOKEN=
 META_GRAPH_VERSION=v21.0
 ADMIN_BOT_PHONE_NUMBER_ID=
 ADMIN_BOT_ACCESS_TOKEN=
+# The shoppers' number (optional; the local test chat works without it at /dev/shopper)
+SHOPPER_BOT_PHONE_NUMBER_ID=
 BACHS_API_BASE_URL=
 BACHS_API_KEY=
 BACHS_WEBHOOK_SECRET=

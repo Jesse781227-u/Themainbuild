@@ -3,7 +3,7 @@
 // backslashes so it can live inside this template string.
 // commands: the "/" list (name + hint) WhatsApp shows for this number; iceBreakers: the starter
 // questions on a brand-new chat. Both come from the owner action registry (bots/actions.ts).
-export interface ChatPageConfig { role: 'owner' | 'customer'; botNumber: string; title: string; subtitle: string; defaultPhone: string; boot?: string; photoUrl?: string; commands?: { name: string; hint: string }[]; iceBreakers?: string[] }
+export interface ChatPageConfig { role: 'owner' | 'customer' | 'shopper'; botNumber: string; title: string; subtitle: string; defaultPhone: string; boot?: string; photoUrl?: string; commands?: { name: string; hint: string }[]; iceBreakers?: string[] }
 
 const ICON = {
   back: '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 4l1.4 1.4L7.8 11H20v2H7.8l5.6 5.6L12 20l-8-8z"/></svg>',
@@ -31,7 +31,7 @@ export function chatPage(cfg: ChatPageConfig) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b141a" media="(prefers-color-scheme: dark)">
-<title>${cfg.role === 'owner' ? 'Owner chat' : 'Customer chat'}</title>
+<title>${cfg.role === 'owner' ? 'Owner chat' : cfg.role === 'shopper' ? 'Shopper chat' : 'Customer chat'}</title>
 <style>
 :root {
   --bar: #ffffff; --bar-ink: #111b21; --bar-sub: #667781; --wall: #efeae2; --doodle: rgba(0,0,0,.035);
@@ -88,7 +88,7 @@ header button { background: none; border: 0; color: inherit; padding: 8px; borde
 .card img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: var(--chip); }
 .card .t { padding: 8px 10px 6px; white-space: pre-wrap; overflow-wrap: anywhere; flex: 1; font-size: 14.5px; }
 .cbtns { display: flex; flex-direction: column; border-top: 1px solid var(--sep); }
-.cbtns button { display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; color: var(--btn); font: inherit; font-size: 14.5px; font-weight: 500; padding: 9px; cursor: pointer; }
+.cbtns button, .cbtns a { display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; color: var(--btn); font: inherit; font-size: 14.5px; font-weight: 500; padding: 9px; cursor: pointer; text-decoration: none; }
 .cbtns button + button { border-top: 1px solid var(--sep); }
 .avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 a.listbtn { text-decoration: none; }
@@ -152,7 +152,7 @@ footer { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 8px; p
     <div class="info" id="me"></div>
     <label class="name">Your WhatsApp profile name<input id="pname" maxlength="40" placeholder="e.g. your first name" autocomplete="off"></label>
     <button id="clear">Clear chat</button>
-    <button id="fresh">${cfg.role === 'owner' ? 'Start as a new business owner' : 'Start as a new customer'}</button>
+    <button id="fresh">${cfg.role === 'owner' ? 'Start as a new business owner' : cfg.role === 'shopper' ? 'Start as a new shopper' : 'Start as a new customer'}</button>
   </div>
   <div id="log"></div>
   <div class="cmds" id="cmds" role="listbox" aria-label="Commands"></div>
@@ -188,11 +188,14 @@ footer { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 8px; p
   function profile() { var v = read(NAME_KEY); return v ? v : undefined; }
   function newPhone() { var n = '23480'; for (var i = 0; i < 8; i++) n += Math.floor(Math.random() * 10); return n; }
   // The owner tab is always a new business owner until signup is done; the customer tab is a customer.
-  var phone = read(KEY) || (CFG.role === 'owner' ? newPhone() : CFG.defaultPhone);
+  var phone = read(KEY) || (CFG.role === 'customer' ? CFG.defaultPhone : newPhone());
+  // Opened from a shopper's card ("Chat with seller"): the same person, now in the seller's chat.
+  var PARAMS = new URLSearchParams(location.search);
+  if (CFG.role === 'customer' && PARAMS.get('as')) phone = PARAMS.get('as');
   store(phone);
   var bot = CFG.botNumber;   // the customer tab learns its shop from the owner tab (see findShop)
   var title = CFG.title;
-  function showMe() { $('me').textContent = 'You are +' + phone + (CFG.role === 'owner' ? ' (business owner)' : ' (customer)'); }
+  function showMe() { $('me').textContent = 'You are +' + phone + (CFG.role === 'owner' ? ' (business owner)' : CFG.role === 'shopper' ? ' (shopper)' : ' (customer)'); }
   showMe();
   function setTitle(t, photo) {
     title = t; $('title').textContent = t;
@@ -264,7 +267,7 @@ footer { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 8px; p
     if (cta) {
       var ab = html('a', 'listbtn', ICON.link);
       ab.appendChild(document.createTextNode(cta.display_text || 'Open'));
-      ab.href = cta.url; ab.target = '_blank'; ab.rel = 'noopener';
+      ab.href = devLink(cta.url); ab.target = '_blank'; ab.rel = 'noopener';
       b.appendChild(ab);
     }
     if (opts && opts.kind === 'list') {
@@ -284,6 +287,9 @@ footer { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 8px; p
         var im = el('img'); im.src = (card.header && card.header.image && card.header.image.link) || ''; im.alt = ''; im.loading = 'lazy'; cd.appendChild(im);
         var t = el('div', 't'); richText(t, (card.body && card.body.text) || ''); cd.appendChild(t);
         var bs = el('div', 'cbtns');
+        // A link card (the shoppers' number): its one button opens the seller's chat.
+        var cp = card.action && card.action.parameters;
+        if (cp && cp.url) { var la = html('a', null, ICON.link); la.appendChild(document.createTextNode(cp.display_text || 'Open')); la.href = devLink(cp.url); la.target = '_blank'; la.rel = 'noopener'; bs.appendChild(la); }
         ((card.action && card.action.buttons) || []).forEach(function (bt) {
           var r = bt.quick_reply || {};
           var cb = html('button', null, ICON.reply); cb.appendChild(document.createTextNode(r.title || ''));
@@ -355,8 +361,25 @@ footer { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 8px; p
   }
 
   // Customer tab: the shop belongs to whoever is signing up in the owner tab (same browser).
+  // A wa.me link to a test shop opens that shop's customer chat here, with the message typed in.
+  function devLink(url) {
+    try {
+      var u = new URL(url);
+      if (u.hostname !== 'wa.me') return url;
+      return '/dev/customer?wa=' + u.pathname.slice(1) + '&as=' + phone + '&text=' + encodeURIComponent(u.searchParams.get('text') || '');
+    } catch (e) { return url; }
+  }
+  var prefilled = false;
   function findShop() {
     var owner = read('relay.chat.owner.phone');
+    if (PARAMS.get('wa')) {
+      fetch('/dev/shop?wa=' + PARAMS.get('wa')).then(function (r) { return r.json(); }).then(function (res) {
+        if (!res.shop) { noShop('That shop is not connected any more.'); return; }
+        if (bot !== res.shop.botNumber) { bot = res.shop.botNumber; state.count = -1; state.noShop = null; setTitle(res.shop.name, res.shop.photoUrl); $('text').disabled = false; render([]); poll(); }
+        if (!prefilled && PARAMS.get('text')) { prefilled = true; $('text').value = PARAMS.get('text'); fab(); }
+      }).catch(function () {});
+      return;
+    }
     if (!owner) { noShop('No shop yet. Open the owner chat and sign up a business first.'); return; }
     fetch('/dev/shop?owner=' + owner).then(function (r) { return r.json(); }).then(function (res) {
       if (res.shop) {

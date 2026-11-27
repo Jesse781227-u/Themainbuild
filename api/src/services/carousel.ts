@@ -53,4 +53,30 @@ export function carousel(body: string, cards: CarouselCard[]): OutboundContent {
   };
 }
 
+// The same carousel, but each card's one button opens a link (cta_url) instead of replying: used by
+// the shoppers' number, where a card opens that seller's own WhatsApp chat.
+// TODO(jesse): check the card shape on a real number (Meta's docs show a cta_url card as
+// { type: 'cta_url', action: { name: 'cta_url', parameters: { display_text, url } } }).
+export interface LinkCard { imageUrl: string; body: string; button: string; url: string }
+export function linkCarousel(body: string, cards: LinkCard[]): OutboundContent {
+  if (cards.length < CAROUSEL.minCards || cards.length > CAROUSEL.maxCards) throw new Error(`CAROUSEL_CARDS: ${cards.length}`);
+  if (!body.trim()) throw new Error('CAROUSEL_BODY_REQUIRED');
+  return {
+    type: 'interactive',
+    interactive: {
+      type: 'carousel',
+      body: { text: clip(body, CAROUSEL.bodyMax) },
+      action: {
+        cards: cards.map((c, i) => ({
+          card_index: i,
+          type: 'cta_url',
+          header: { type: 'image', image: { link: c.imageUrl } },
+          body: { text: clip(c.body, CAROUSEL.cardBodyMax) },
+          action: { name: 'cta_url', parameters: { display_text: fitTitle(c.button, CAROUSEL.titleMax), url: c.url } },
+        })),
+      },
+    },
+  };
+}
+
 export interface CarouselShape { body?: { text?: string }; action?: { cards?: { body?: { text?: string }; header?: { image?: { link?: string } }; action?: { buttons?: { quick_reply?: { id: string; title: string } }[] } }[] } }

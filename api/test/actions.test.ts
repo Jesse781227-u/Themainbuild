@@ -56,13 +56,13 @@ test('menu: "hi" opens one flat list (most jobs one tap away); Settings and Help
   assert.deepEqual(hi[0].options, ['act:orders', 'act:money', 'act:add', 'act:soldout', 'act:products', 'act:reachhub', 'act:customers', 'act:close', 'menu:Settings', 'menu:Help']);
   assert.match(hi[0].text, /^Hi 👋 \*Business biz-a\* today: \d+ to deliver · ₦[\d,]+ to you · \d+ unpaid/);
   const settings = await bot.send('admin', { from: owner(), choice: 'menu:Settings', text: 'Settings' });
-  assert.deepEqual(rows(settings[0]), ['act:hours', 'act:delivery', 'act:messages', 'act:policies', 'act:tone', 'act:fee', 'act:menu'], 'one shop: no Switch shop; Pause is on the main menu now');
+  assert.deepEqual(rows(settings[0]), ['act:hours', 'act:delivery', 'act:messages', 'act:policies', 'act:tone', 'act:fee', 'act:search', 'act:menu'], 'one shop: no Switch shop; Pause is on the main menu now');
   assert.deepEqual((await bot.send('admin', { from: owner(), choice: 'menu:Shop', text: 'Shop' }))[0].options[0], 'act:orders', 'an old Shop button from chat history opens the new menu');
   // A second shop brings Switch shop; pausing swaps Pause for Reopen.
   await addShop(db, fx.a.ownerPhone, fx.b.id, {});
   await switchShop(db, fx.a.ownerPhone, fx.a.id); // adding makes the new one active
   await db.update(db.doc('businesses', fx.a.id), { pausedUntil: 'open' });
-  assert.deepEqual(rows((await bot.send('admin', { from: owner(), choice: 'menu:Settings', text: 'Settings' }))[0]), ['act:hours', 'act:delivery', 'act:messages', 'act:policies', 'act:tone', 'act:fee', 'act:switch', 'act:menu']);
+  assert.deepEqual(rows((await bot.send('admin', { from: owner(), choice: 'menu:Settings', text: 'Settings' }))[0]), ['act:hours', 'act:delivery', 'act:messages', 'act:policies', 'act:tone', 'act:fee', 'act:switch', 'act:search', 'act:menu']);
   assert.match(JSON.stringify((await bot.send('admin', { from: owner(), text: 'menu' }))[0]), /Reopen shop/);
   await db.update(db.doc('businesses', fx.a.id), { pausedUntil: null });
   // Unknown words: a short answer and the Menu, not a wall of help.

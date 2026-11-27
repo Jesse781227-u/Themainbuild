@@ -349,6 +349,18 @@ async function tips(c: ActionCtx, on: boolean): Promise<Out> {
   return on ? '✅ I\'ll suggest a Status when you add products, restock, or drop a price (at most once a day).' : '🔕 OK, no more Status tips. Send */status* any time to make one, or *status tips on* to get tips again.';
 }
 
+// ── Relay search: shoppers who text Relay's shoppers' number see this shop's products (bots/shopper.ts) ──
+async function searchHome(c: ActionCtx): Promise<Out> {
+  return c.business.inSearch === false
+    ? buttons('🔕 Your shop is hidden from Relay search. Shoppers who text Relay won\'t see your products.', [['act:searchon', 'Show my shop'], ['act:menu', 'Menu']])
+    : buttons('✅ Your shop is in Relay search. Shoppers who text Relay what they want can see your products and tap to chat with you.', [['act:searchoff', 'Hide my shop'], ['act:menu', 'Menu']]);
+}
+async function searchSet(c: ActionCtx, on: boolean): Promise<Out> {
+  await c.db.update(c.db.doc(C.businesses, c.business.id), { inSearch: on, updatedAt: new Date().toISOString() });
+  c.business.inSearch = on;
+  return on ? '✅ Your shop is back in Relay search.' : '🔕 Done. Shoppers who text Relay won\'t see your products. Send *search on* to show them again.';
+}
+
 // ── Smart Reach (services/reach.ts) ──
 async function reachHome(c: ActionCtx): Promise<Out> {
   const rows = ALL_TRIGGERS.map(t => ({ id: `act:reachtoggle:${t}`, title: `${triggerOn(c.business, t) ? '✅' : '⬜'} ${TRIGGER_LABEL[t]}`, description: TRIGGER_HINT[t] }));
@@ -584,6 +596,9 @@ export const ACTIONS: OwnerAction[] = [
   { id: 'stpeople', hint: 'Other customers to mention', run: c => statusPost(c, 'people') },
   { id: 'stskip', hint: 'Skip this Status', next: [['menu', 'Menu']], run: c => statusPost(c, 'skip') },
   { id: 'stothers', hint: 'Message the rest instead', run: c => statusPost(c, 'others') },
+  { id: 'search', hint: "Show your products to shoppers who search on Relay's shoppers' number", menu: { section: 'Settings', title: 'Relay search', description: 'Shoppers find your products' }, aliases: ['search', 'relay search', 'search settings', 'search listing'], run: searchHome },
+  { id: 'searchoff', hint: 'Take your shop out of Relay search', aliases: ['search off', 'relay search off', 'hide my shop', 'hide from search'], next: [['searchon', 'Turn it back on'], ['menu', 'Menu']], run: c => searchSet(c, false) },
+  { id: 'searchon', hint: 'Put your shop in Relay search', aliases: ['search on', 'relay search on', 'show my shop'], next: [['menu', 'Menu']], run: c => searchSet(c, true) },
   { id: 'tipsoff', hint: 'Stop Status tips', aliases: ['status tips off', 'status suggestions off', 'stop status tips'], next: [['status', 'Make a Status'], ['menu', 'Menu']], run: c => tips(c, false) },
   { id: 'tipson', hint: 'Status tips again', aliases: ['status tips on', 'status suggestions on'], next: [['status', 'Make a Status'], ['menu', 'Menu']], run: c => tips(c, true) },
   { id: 'order', hint: 'One order in full', run: viewOrder },
@@ -683,7 +698,7 @@ export async function handleActionTap(choiceId: string, c: Omit<ActionCtx, 'arg'
 // shop's own products.
 export function helpText(business: Pick<Business, 'name' | 'category'>, products: { name: string; priceKobo: number }[] = []) {
   const name = example(business, products, { nameOnly: true });
-  return `Tap *Menu* to see everything, or type / for the commands.\n\nOr just say it (voice notes work too):\n• add ${example(business, products)}\n• restock ${name} 5\n• RLY-ABCDE paid\n• how much did I make today?\n\nSettings: *NAME*, *PREP*, *HOURS*, *AFTER HOURS*, *DELIVERY*, *POLICIES*, *GREETING*, *FEE*, *PICTURE*, *PHOTOS*, *CONTACTS*\nTry your shop: *TEST* · A real person: *CALL*`;
+  return `Tap *Menu* to see everything, or type / for the commands.\n\nOr just say it (voice notes work too):\n• add ${example(business, products)}\n• restock ${name} 5\n• RLY-ABCDE paid\n• how much did I make today?\n\nSettings: *NAME*, *PREP*, *HOURS*, *AFTER HOURS*, *DELIVERY*, *POLICIES*, *GREETING*, *FEE*, *SEARCH*, *PICTURE*, *PHOTOS*, *CONTACTS*\nTry your shop: *TEST* · A real person: *CALL*`;
 }
 
 // ── WhatsApp's own command list and ice breakers (npm run sync:commands) ──

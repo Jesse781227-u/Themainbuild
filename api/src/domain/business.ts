@@ -45,6 +45,7 @@ export interface Business {
   acquisitionSource?: string | null;  // "How did you hear about Relay?"
   importContacts?: boolean | null;    // owner agreed to add the number's synced contacts to CUSTOMERS
   whatsappDisplayNumber?: string | null;
+  inSearch?: boolean;                 // shown to shoppers on Relay's shoppers' number; on unless false (SEARCH OFF)
   messagesEdited?: boolean;           // owner changed a drafted customer message (day-2 nudge)
   firstSaleAt?: string | null; nudgedAt?: string | null;
   // Go-live time, and the follow-up nudges sent after it (each once; last = the latest of them).

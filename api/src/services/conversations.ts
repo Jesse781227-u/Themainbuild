@@ -43,6 +43,17 @@ export async function recordAdminInbound(db: Firestore, args: { ownerPhone: stri
   return id;
 }
 
+// The shoppers' number: one chat per shopper (no shop behind it).
+export const shopperConversationId = (phone: string) => `shopper_${digits(phone)}`;
+export async function recordShopperInbound(db: Firestore, args: { phone: string; at: string }) {
+  const id = shopperConversationId(args.phone);
+  await db.runTransaction(async tx => {
+    const conv = await tx.get(db.doc(C.conversations, id));
+    tx.set(db.doc(C.conversations, id), { id, businessId: null, channel: 'whatsapp', customerId: null, kind: 'shopper', lastInboundAt: latest(conv?.lastInboundAt, args.at), updatedAt: args.at }, { merge: true });
+  });
+  return id;
+}
+
 export async function getConversation(db: Firestore, id: string) {
   return (await db.get(db.doc(C.conversations, id))) as (Conversation & { kind?: string }) | null;
 }

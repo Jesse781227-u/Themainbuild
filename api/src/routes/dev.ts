@@ -1,6 +1,8 @@
 // Development only: WhatsApp-style chat screens for trying the bots without WhatsApp.
 //   /dev/owner     a brand-new business owner chatting with the Relay Admin Bot (signup from "Hi")
 //   /dev/customer  a customer chatting with the shop that owner created
+//   /dev/shopper   a shopper texting Relay's shoppers' number: cards from every live shop; a card's
+//                  "Chat with seller" opens /dev/customer for that shop, with the message typed in
 // Open both in two tabs (the customer tab finds the owner tab's shop through localStorage). The
 // shop needs a WhatsApp number before customers can reach it: the connect link from signup offers a
 // test-mode connect here (POST /dev/connect/:token) that gives it a pretend number.
@@ -15,6 +17,7 @@ import { chatPage } from '../dev/page';
 import type { Env } from '../env';
 import { hmacSha256Hex } from '../lib/crypto';
 import { adminConversationId, customerConversationId } from '../services/conversations';
+import { shopperBotNumber } from '../services/channel';
 import { getSignupSession } from '../services/signup';
 import { readOwner } from '../services/owners';
 import { goLive } from '../services/go-live';
@@ -67,6 +70,7 @@ export function devRoutes(getApp: () => { fetch: (req: Request, env: Env, ctx?: 
   const ownerAutomation = () => { const p = commandsPayload(); return { commands: p.commands.map(x => ({ name: x.command_name, hint: x.command_description })), iceBreakers: p.prompts }; };
   r.get('/owner', c => c.html(chatPage({ role: 'owner', botNumber: getConfig(c.env).ADMIN_BOT_PHONE_NUMBER_ID ?? '', title: 'Relay', subtitle: 'Business account', defaultPhone: '', boot: BOOT, photoUrl: '/logo.png', ...ownerAutomation() })));
   r.get('/customer', c => c.html(chatPage({ role: 'customer', botNumber: '', title: 'Shop', subtitle: 'Business account', defaultPhone: CUSTOMER_PHONE, boot: BOOT })));
+  r.get('/shopper', c => c.html(chatPage({ role: 'shopper', botNumber: shopperBotNumber(getConfig(c.env)) ?? '', title: 'Relay', subtitle: 'Business account', defaultPhone: '', boot: BOOT, photoUrl: '/logo.png' })));
   // Open chat screens reload themselves when the local server restarts with new code.
   r.get('/version', c => c.json({ boot: BOOT }));
 
@@ -75,6 +79,15 @@ export function devRoutes(getApp: () => { fetch: (req: Request, env: Env, ctx?: 
   // (e.g. the owner tab was switched to a new number after signing up).
   r.get('/shop', async c => {
     const db = getDb(c.env);
+    // A shop by its WhatsApp number (a shopper tapped "Chat with seller").
+    const wa = digits(c.req.query('wa'));
+    if (wa) {
+      for (const conn of await db.query(C.whatsappConnections, [['status', '==', 'connected']])) {
+        const b = await db.get(db.doc(C.businesses, String(conn.businessId)));
+        if (b && b.status !== 'deleted' && digits(b.whatsappDisplayNumber) === wa) return c.json({ shop: { botNumber: String(conn.phoneNumberId), name: String(b.name), photoUrl: b.profilePhotoUrl ?? null } });
+      }
+      return c.json({ shop: null, reason: 'not_connected' });
+    }
     const owner = await db.get(db.doc(C.ownerPhones, `+${digits(c.req.query('owner'))}`));
     const active = readOwner(owner)?.activeBusinessId;
     const business = active ? await db.get(db.doc(C.businesses, active)) : null;
@@ -97,7 +110,9 @@ export function devRoutes(getApp: () => { fetch: (req: Request, env: Env, ctx?: 
     const phoneNumberId = `dev${digits(session.businessId) || '0'}${String(Date.now()).slice(-6)}`;
     await saveWhatsAppConnection(db, cfg, { businessId: session.businessId, wabaId: 'waba-dev', phoneNumberId, accessToken: 'local-log-mode-placeholder' });
     const at = new Date().toISOString();
-    await db.update(db.doc(C.businesses, session.businessId), { status: 'active', whatsappDisplayNumber: '+234 800 000 0000', updatedAt: at });
+    // Each test shop gets its own pretend number, so a shopper's card can open the right one.
+    const n = String(Date.now()).slice(-7);
+    await db.update(db.doc(C.businesses, session.businessId), { status: 'active', whatsappDisplayNumber: `+234 800 ${n.slice(0, 3)} ${n.slice(3)}`, updatedAt: at });
     await db.update(db.doc(C.signupSessions, token), { usedAt: at, reminderDueAt: null });
     await goLive(db, cfg, { businessId: session.businessId, enqueue: jobs => enqueue(c.env, jobs) });
     return c.json({ success: true });

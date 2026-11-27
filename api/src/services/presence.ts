@@ -10,7 +10,7 @@ import type { Firestore } from '../lib/firestore';
 import { log } from '../lib/logger';
 import { resolveSender, send, type Transport } from './channel';
 
-type From = { adminBot: true } | { businessId: string };
+type From = import('./channel').From;
 export const STILL_WORKING_MS = 20_000;
 
 export async function showTyping(db: Firestore, cfg: Config, transport: Transport, from: From, to: string, messageId: string | null | undefined) {

@@ -18,6 +18,10 @@ const schema = z.object({
   META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v21.0'),
   ADMIN_BOT_PHONE_NUMBER_ID: optionalString,
   ADMIN_BOT_ACCESS_TOKEN: optionalString,
+  // The shoppers' number: anyone texts it what they want and gets matching items from every live shop
+  // (bots/shopper.ts). Its token defaults to the Admin Bot's (same WhatsApp Business account).
+  SHOPPER_BOT_PHONE_NUMBER_ID: optionalString,
+  SHOPPER_BOT_ACCESS_TOKEN: optionalString,
   // WhatsApp Flows (forms) for Add product, Hours and Delivery: off unless "true" and published in Meta.
   // Smart Reach: message rules and prices (services/messaging-costs.ts). Prices in US dollars per message.
   FREE_ENTRY_WINDOW_HOURS: z.coerce.number().int().min(24).max(168).default(72),

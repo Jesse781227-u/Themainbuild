@@ -651,13 +651,20 @@ const ORDER_CHANGE = /\b(cancel|change|edit|modify|update|add|remove|swap|reduce
 
 // Products ranked by how much of their name the words match (category names count less).
 // clear: one product stands out (all the words are in its name, and nothing else matches as well).
-export async function rankProducts(db: Firestore, businessId: string, query: string) {
+// The words that name a product, singular: "abeg how much be the fried rices?" → ["fried", "rice"].
+export function queryWords(query: string) {
   const singular = (w: string) => (/(sh|ch|x|ss|z)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w);
-  const words = productWords(query).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !/^(see|show|and|you|have|your|with)$/.test(w)).map(singular);
+  return productWords(query).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !/^(see|show|and|you|have|your|with)$/.test(w)).map(singular);
+}
+// A word is in a name when one starts the other ("sneaker" / "sneakers", "jollof" / "jollof-rice").
+export const wordIn = (w: string, name: string) => name.split(/[^a-z0-9]+/).some(n => n.startsWith(w) || (n.length >= 3 && w.startsWith(n)));
+
+export async function rankProducts(db: Firestore, businessId: string, query: string) {
+  const words = queryWords(query);
   if (!words.length) return { list: [] as Product[], clear: false };
   const [products, cats] = await Promise.all([visible(db, businessId), listCategories(db, businessId)]);
   const catName = new Map(cats.map(c => [c.id, c.name.toLowerCase()]));
-  const hit = (w: string, name: string) => name.split(/[^a-z0-9]+/).some(n => n.startsWith(w) || (n.length >= 3 && w.startsWith(n)));
+  const hit = wordIn;
   const scored = products.map(p => {
     const name = p.name.toLowerCase();
     const nameHits = words.filter(w => hit(w, name)).length;

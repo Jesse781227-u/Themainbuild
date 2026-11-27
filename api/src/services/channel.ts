@@ -64,7 +64,9 @@ export function toText(content: OutboundContent): string {
   }
   if (content.type === 'interactive' && (content.interactive as { type?: string }).type === 'carousel') {
     const c = content.interactive as CarouselShape;
-    const cards = (c.action?.cards ?? []).map((card, n) => `${n + 1}. ${String(card.body?.text ?? '').replace(/\*/g, '').split(NEWLINE).filter(Boolean).join(' · ')}`);
+    const link = (card: unknown) => (card as { action?: { parameters?: { url?: string } } }).action?.parameters?.url;
+    const cards = (c.action?.cards ?? []).map((card, n) => `${n + 1}. ${String(card.body?.text ?? '').replace(/\*/g, '').split(NEWLINE).filter(Boolean).join(' · ')}${link(card) ? ` ${link(card)}` : ''}`);
+    if (c.action?.cards?.some(link)) return [c.body?.text ?? '', ...cards].filter(Boolean).join(NEWLINE);
     return [c.body?.text ?? '', ...cards, cards.length ? (c.action?.cards?.[0]?.action?.buttons?.[0]?.quick_reply?.id?.startsWith('buy:') ? 'Reply with a number to buy.' : 'Reply with a number to choose.') : ''].filter(Boolean).join(NEWLINE);
   }
   const i = content.interactive as { body?: { text?: string }; action?: { buttons?: { reply: { title: string } }[]; sections?: { title?: string; rows: { title: string; description?: string }[] }[] } };
@@ -119,8 +121,10 @@ export function graphTransport(cfg: Pick<Config, 'META_GRAPH_VERSION' | 'INSTAGR
 export function logTransport(): Transport {
   let n = 0;
   return {
-    async sendWhatsApp(sender, to, content) { console.log(`[send:log] whatsapp ${sender.phoneNumberId} → ${maskPhone(to)}\n${toText(content)}`); return { messageId: `log.${++n}` }; },
-    async sendInstagram(sender, to, text) { console.log(`[send:log] instagram ${sender.igAccountId} → ${to}\n${text}`); return { messageId: `log.${++n}` }; },
+    async sendWhatsApp(sender, to, content) { console.log(`[send:log] whatsapp ${sender.phoneNumberId} → ${maskPhone(to)}
+\n${toText(content)}`); return { messageId: `log.${++n}` }; },
+    async sendInstagram(sender, to, text) { console.log(`[send:log] instagram ${sender.igAccountId} → ${to}
+\n${text}`); return { messageId: `log.${++n}` }; },
     async markTyping() { /* shown in the /dev chat via devMessages */ },
   };
 }
@@ -137,8 +141,21 @@ export async function downloadMedia(cfg: Pick<Config, 'META_GRAPH_VERSION'>, acc
   return { bytes: await file.arrayBuffer(), mimeType: mime_type ?? file.headers.get('content-type') ?? 'application/octet-stream' };
 }
 
-// Which number a message goes out from: the Relay Admin Bot, or the merchant's own number.
-export async function resolveSender(db: Firestore, cfg: Config, from: { adminBot: true } | { businessId: string }): Promise<Sender> {
+// Who a message is from: the Relay Admin Bot, the shoppers' number, or the merchant's own number.
+export type From = { adminBot: true } | { shopperBot: true } | { businessId: string };
+
+// The shoppers' number. In the local test chat it works without a real number.
+export const shopperBotNumber = (cfg: Pick<Config, 'SHOPPER_BOT_PHONE_NUMBER_ID' | 'RELAY_ENV' | 'META_SEND_MODE'>) =>
+  cfg.SHOPPER_BOT_PHONE_NUMBER_ID ?? (cfg.RELAY_ENV === 'development' && cfg.META_SEND_MODE === 'log' ? 'dev-shopper' : undefined);
+
+// Which number a message goes out from.
+export async function resolveSender(db: Firestore, cfg: Config, from: From): Promise<Sender> {
+  if ('shopperBot' in from) {
+    const id = shopperBotNumber(cfg);
+    const token = cfg.SHOPPER_BOT_ACCESS_TOKEN ?? cfg.ADMIN_BOT_ACCESS_TOKEN;
+    if (!id || !token) throw new Error('SHOPPER_BOT_NOT_CONFIGURED');
+    return { phoneNumberId: id, accessToken: token };
+  }
   if ('adminBot' in from) {
     if (!cfg.ADMIN_BOT_PHONE_NUMBER_ID || !cfg.ADMIN_BOT_ACCESS_TOKEN) throw new Error('ADMIN_BOT_NOT_CONFIGURED');
     return { phoneNumberId: cfg.ADMIN_BOT_PHONE_NUMBER_ID, accessToken: cfg.ADMIN_BOT_ACCESS_TOKEN };
@@ -164,7 +181,7 @@ export function buttonsIn(content: OutboundContent): { id: string; title: string
 }
 
 export async function send(db: Firestore, cfg: Config, transport: Transport, args: {
-  from: { adminBot: true } | { businessId: string }; conversationId: string; to: string; content: OutboundContent; now?: Date;
+  from: From; conversationId: string; to: string; content: OutboundContent; now?: Date;
 }) {
   const conversation = await db.get(db.doc(C.conversations, args.conversationId));
   if (args.content.type !== 'template' && !windowOpen(conversation?.lastInboundAt as string | null, args.now)) throw new WindowClosedError();

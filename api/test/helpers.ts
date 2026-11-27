@@ -16,13 +16,14 @@ export const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:80
 export const META_SECRET = 'test-app-secret';
 export const VERIFY_TOKEN = 'v'.repeat(16);
 export const ADMIN_PNID = 'pn-admin';
+export const SHOPPER_PNID = 'pn-shopper';
 
 export class FakeQueue { sent: QueueJob[] = []; async send(job: QueueJob) { this.sent.push(job); } }
 
 export function testEnv(overrides: Record<string, unknown> = {}): Env & { EVENTS: FakeQueue } {
   return {
     RELAY_ENV: 'development', FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: emulatorHost,
-    META_APP_SECRET: META_SECRET, META_VERIFY_TOKEN: VERIFY_TOKEN, ADMIN_BOT_PHONE_NUMBER_ID: ADMIN_PNID, ADMIN_BOT_ACCESS_TOKEN: 'admin-token', MARKETING_MESSAGE_COST_KOBO: '2500',
+    META_APP_SECRET: META_SECRET, META_VERIFY_TOKEN: VERIFY_TOKEN, ADMIN_BOT_PHONE_NUMBER_ID: ADMIN_PNID, ADMIN_BOT_ACCESS_TOKEN: 'admin-token', SHOPPER_BOT_PHONE_NUMBER_ID: SHOPPER_PNID, MARKETING_MESSAGE_COST_KOBO: '2500',
     EVENTS: new FakeQueue(), ...overrides,
   } as Env & { EVENTS: FakeQueue };
 }
@@ -98,6 +99,8 @@ export function whatsAppLimitProblems(content: OutboundContent): string[] {
     }
   }
   if (ia.type === 'carousel') for (const c of ia.action?.cards ?? []) for (const b of c.action?.buttons ?? []) title(b.quick_reply?.title ?? b.reply?.title ?? b.parameters?.display_text, 20, 'card button');
+  if (ia.type === 'carousel') for (const c of ia.action?.cards ?? []) if (c.action?.parameters) { title(c.action.parameters.display_text, 20, 'card link'); if (!/^https:\/\//.test(c.action.parameters.url ?? '')) problems.push('card link without a url'); }
+  if (ia.type === 'carousel') for (const c of ia.action?.cards ?? []) if ((c.body?.text ?? '').length > 160) problems.push(`card body ${c.body.text.length} > 160`);
   return problems;
 }
 
