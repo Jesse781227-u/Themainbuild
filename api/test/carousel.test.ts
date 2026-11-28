@@ -86,7 +86,7 @@ test('shop: customers browse categories as carousels, Buy adds to the cart, sear
   const white = (await db.query('products', [['businessId', '==', fx.b.id]])).find(p => p.name === 'White AF1')!;
   assert.match((await bot.send('shop', { ...c, choice: `buy:${white._id}`, text: 'Sold out' }))[0].text, /White AF1 is sold out right now/);
   const black = (await db.query('products', [['businessId', '==', fx.b.id]])).find(p => p.name === 'Black AF1')!;
-  assert.match((await bot.send('shop', { ...c, choice: `buy:${black._id}`, text: 'Buy' })).at(-1)!.text, /Added 1 × Black AF1/);
+  assert.match((await bot.send('shop', { ...c, choice: `buy:${black._id}`, text: 'Buy' })).map(m => m.text).join('\n'), /Added 1 × Black AF1[\s\S]*Your cart:/);
   assert.match((await bot.send('shop', { ...c, choice: `det:${black._id}`, text: 'Details' }))[0].text, /\*Black AF1\*\n₦25,000/);
 
   const found = await bot.send('shop', { ...c, text: 'af1 sneakers' });

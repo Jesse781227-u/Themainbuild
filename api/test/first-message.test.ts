@@ -49,6 +49,20 @@ test('first message: "do you have boots?" gets a short welcome and only the boot
   assert.match(none[0].text, /Sorry, we don't have "ankara gowns" right now\./);
 });
 
+test('"do you have …?" with one clear match shows it with Add to cart; a question never fills the cart', async () => {
+  const from = '2348091299001';
+  const bot = new Bot();
+  await bot.send('shop', { from, to: fx.a.pnid, text: 'hi', name: '' });
+  const r = await bot.send('shop', { from, to: fx.a.pnid, text: 'hi, do you have white sneakers?', name: '' });
+  assert.equal(r.length, 1);
+  assert.match(r[0].text, /Yes, we have it 👇[\s\S]*\*White Sneakers\*\n₦18,000/);
+  assert.ok(r[0].options.some(o => o.startsWith('buy:')), 'an Add to cart button');
+  assert.equal(((await db.get(db.doc('carts', `${fx.a.id}_wa_${from}`))) as { items?: unknown[] } | null)?.items?.length ?? 0, 0, 'nothing was added');
+  // Saying what they want is still an order.
+  const order = await bot.send('shop', { from, to: fx.a.pnid, text: 'white sneakers', name: '' });
+  assert.match(order.map(m => m.text).join('\n'), /Added 1 × White Sneakers/);
+});
+
 test('first message: "send menu" gets the welcome and the sections', async () => {
   const r = await first('send menu');
   assert.equal(r.length, 1);

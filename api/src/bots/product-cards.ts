@@ -86,7 +86,9 @@ export function categoryCarousel(cfg: Pick<Config, 'API_BASE_URL'>, categories: 
 
 // After "Added to cart": what goes with it, then (at the end) a slightly better version of it.
 // "Upgrade to this" (swap:<anchor>:<upgrade>) replaces the item in the cart; it doesn't add a second one.
-export function suggestionMessage(cfg: Pick<Config, 'API_BASE_URL'>, anchor: Pick<Product, 'id' | 'name'>, s: { cross: Product[]; upsell: Product | null }): OutboundContent | null {
+// added: "Added 1 × Jollof rice to your cart 🛒" on top, so the customer reads that it's in the cart
+// before the offer (the cart itself still comes last, with Checkout at the bottom).
+export function suggestionMessage(cfg: Pick<Config, 'API_BASE_URL'>, anchor: Pick<Product, 'id' | 'name'>, s: { cross: Product[]; upsell: Product | null }, added?: string): OutboundContent | null {
   const cards = s.cross.map(p => cardFor(cfg, p));
   const swap: [string, string] | null = s.upsell ? [`swap:${anchor.id}:${s.upsell.id}`, 'Upgrade to this'] : null;
   if (s.upsell) {
@@ -94,7 +96,9 @@ export function suggestionMessage(cfg: Pick<Config, 'API_BASE_URL'>, anchor: Pic
     cards.push({ ...up, body: clip(`⬆️ Instead of your ${anchor.name}\n${up.body}`, CAROUSEL.cardBodyMax), buttons: [swap!, [`det:${s.upsell.id}`, 'See details']] });
   }
   if (!cards.length) return null;
-  const intro = s.cross.length ? `Goes well with your ${anchor.name} 👇` : `Want to upgrade your ${anchor.name}?`;
+  const intro = added
+    ? `${added}\n\n${s.cross.length ? 'Goes well with it 👇' : 'Want to upgrade it?'}`
+    : s.cross.length ? `Goes well with your ${anchor.name} 👇` : `Want to upgrade your ${anchor.name}?`;
   if (cards.length === 1 && !s.cross.length && s.upsell) {
     const [one] = productDetails(cfg, s.upsell, intro);
     const header = (one as { interactive: { header?: unknown } }).interactive.header;

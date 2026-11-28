@@ -91,5 +91,5 @@ test('customer: too many options for one list → the size first, then the colou
   const second = await shop('42', `opt1:${p.id}:42`);
   assert.match(second[0].text, /size 42\. Which colour\?/);
   assert.deepEqual(rows(second[0]).map(r => r.title), ['42 / White', '42 / Black']);
-  assert.match((await shop('42 / Black', rows(second[0])[1].id)).at(-1)!.text, /Added 1 × Canvas Sneakers \(42 \/ Black\)/);
+  assert.match((await shop('42 / Black', rows(second[0])[1].id)).map(m => m.text).join('\n'), /Added 1 × Canvas Sneakers \(42 \/ Black\)[\s\S]*Your cart:/);
 });

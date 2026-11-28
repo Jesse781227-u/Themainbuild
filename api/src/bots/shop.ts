@@ -309,6 +309,17 @@ export async function handleShop(ctx: ShopContext, deps: BotDeps) {
       if (ranked.list.length) return sendAll(reply, productCarousel(ctx.cfg, business, ranked.list.slice(0, 10), { title: state.pidgin ? 'See wetin we get' : "Here's what we have", key: 'all' }));
       return reply(buttons("Sorry, I couldn't find that. Here's the menu.", [['menu', 'See the menu']]));
     }
+    // "Do you have jollof rice?": yes, here it is, with Add to cart (one match) or as cards.
+    case 'showProducts': {
+      const ranked = await rankProducts(db, businessId, String(intent.args.product ?? ''));
+      if (!ranked.list.length) return reply(buttons("Sorry, I couldn't find that. Here's the menu.", [['menu', 'See the menu']]));
+      await interest(ctx, ranked.list.slice(0, 5).map(p => `p_${p.id}`), 'asked');
+      const list = ranked.clear ? ranked.list.slice(0, 1) : ranked.list.slice(0, 10);
+      const yes = state.pidgin ? 'Yes, we get am 👇' : list.length > 1 ? 'Yes, we have these 👇' : 'Yes, we have it 👇';
+      // Their first message (the assistant couldn't answer in time): the welcome line goes first.
+      const intro = run.first ? `${shortWelcome(business, customer)}\n\n${yes}` : yes;
+      return sendAll(reply, productCarousel(ctx.cfg, business, list, { title: state.pidgin ? 'See wetin we get' : "Here's what we have", key: 'all', intro }));
+    }
     case 'offTopic': return reply(buttons(`I'm ${business.name}'s shop assistant, so I can only help with our products and your orders.`, [['menu', 'See the menu'], ['cart', 'My cart']]));
     case 'addToCart': {
       const asked = String(intent.args.product ?? '');
@@ -561,6 +572,8 @@ async function shopIntent(lower: string, text: string, llm: LLMProvider | null, 
   if (opts.fuzzy !== false && priceAsk && (await search(db, businessId, priceAsk)).length) return { tool: 'price', args: { product: priceAsk } };
   // "Do you have shawarma?" and nothing like it: say so, then the menu.
   if (opts.fuzzy !== false && HAVE_Q.test(lower) && cleaned && !(await search(db, businessId, cleaned)).length) return { tool: 'notSold', args: { product: cleaned } };
+  // "Do you have jollof rice?" and it's there: show it (a question isn't an order).
+  if (opts.fuzzy !== false && HAVE_Q.test(lower) && cleaned) return { tool: 'showProducts', args: { product: cleaned } };
   if (opts.fuzzy !== false && cleaned && (await findProducts(db, businessId, cleaned)).length) return { tool: 'addToCart', args: { product: cleaned, quantity: n } };
   if (opts.fuzzy !== false && cleaned && (await search(db, businessId, cleaned)).length) return { tool: 'addToCart', args: { product: cleaned, quantity: n } }; // shows the matches
   if (!llm) return null;
@@ -762,12 +775,13 @@ async function addToCart(ctx: ShopContext, run: Run, business: Business, product
   const quick = () => suggestFor(db, null, business, p, inCart).catch(noted);
   const picks = !suggest ? null : modelsResting() || !run.deps.llm ? await quick()
     : await Promise.race([suggestFor(db, run.deps.llm, business, p, inCart).catch(noted), new Promise<null>(r => setTimeout(() => r(null), SUGGEST_MS))]) ?? await quick();
-  const out = picks ? suggestionMessage(ctx.cfg, p, picks) : null;
+  // "Added …" leads the suggestion when there is one, so it's read before the offer.
+  const out = picks ? suggestionMessage(ctx.cfg, p, picks, added) : null;
   if (out) {
     await db.update(db.doc(C.carts, ctx.conversationId), { suggestedAt: new Date().toISOString() });
     await reply(out, { step: 'browse' });
   }
-  await showCart(ctx, business, reply, added);
+  await showCart(ctx, business, reply, out ? '' : added);
 }
 
 async function cartLines(db: Firestore, cart: Cart) {
