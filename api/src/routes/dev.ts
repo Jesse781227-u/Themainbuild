@@ -71,6 +71,20 @@ export function devRoutes(getApp: () => { fetch: (req: Request, env: Env, ctx?: 
   r.get('/owner', c => c.html(chatPage({ role: 'owner', botNumber: getConfig(c.env).ADMIN_BOT_PHONE_NUMBER_ID ?? '', title: 'Relay', subtitle: 'Business account', defaultPhone: '', boot: BOOT, photoUrl: '/logo.png', ...ownerAutomation() })));
   r.get('/customer', c => c.html(chatPage({ role: 'customer', botNumber: '', title: 'Shop', subtitle: 'Business account', defaultPhone: CUSTOMER_PHONE, boot: BOOT })));
   r.get('/shopper', c => c.html(chatPage({ role: 'shopper', botNumber: shopperBotNumber(getConfig(c.env)) ?? '', title: 'Relay', subtitle: 'Business account', defaultPhone: '', boot: BOOT, photoUrl: '/logo.png' })));
+  // Every connected test shop, with a link to order from it (mock shops come from npm run seed:shops).
+  r.get('/shops', async c => {
+    const db = getDb(c.env);
+    const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
+    const rows: { name: string; where: string; kind: string; wa: string; owner: string }[] = [];
+    for (const conn of await db.query(C.whatsappConnections, [['status', '==', 'connected']])) {
+      const b = await db.get(db.doc(C.businesses, String(conn.businessId)));
+      if (!b || b.status === 'deleted' || !digits(b.whatsappDisplayNumber)) continue;
+      rows.push({ name: String(b.name), where: [b.area, b.city].filter(Boolean).join(', '), kind: String(b.category ?? ''), wa: digits(b.whatsappDisplayNumber), owner: digits(b.ownerPhone) });
+    }
+    rows.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+    const list = rows.map(r => `<li><a href="/dev/customer?wa=${r.wa}" target="_blank" rel="noopener"><b>${esc(r.name)}</b></a> <span>${esc(r.where)}</span> <a class="o" href="/dev/owner?as=${r.owner}" target="_blank" rel="noopener">owner chat</a></li>`).join('');
+    return c.html(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Test shops</title><style>body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;color:#111b21}li{padding:8px 0;border-bottom:1px solid #e9edef;list-style:none}a{color:#008069;text-decoration:none}span{color:#667781;margin-left:6px}.o{float:right;font-size:13px}ul{padding:0}</style></head><body><h1>Test shops</h1><p>Tap a shop to chat with it as a customer. <a href="/dev/shopper" target="_blank" rel="noopener">Shopper search</a></p>${rows.length ? `<ul>${list}</ul>` : '<p>No shops yet. Run <code>npm run seed:shops</code> in api/, or sign one up in the <a href="/dev/owner">owner chat</a>.</p>'}</body></html>`);
+  });
   // Open chat screens reload themselves when the local server restarts with new code.
   r.get('/version', c => c.json({ boot: BOOT }));
 

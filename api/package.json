@@ -12,6 +12,7 @@
     "deploy:staging": "wrangler deploy --env staging",
     "deploy:production": "wrangler deploy --env production",
     "simulate": "tsx scripts/simulate-webhook.ts",
+    "seed:shops": "tsx scripts/seed-shops.ts",
     "sync:commands": "tsx scripts/sync-commands.ts",
     "templates": "tsx scripts/submit-templates.ts",
     "eval:conversation": "tsx scripts/eval-conversation.ts"

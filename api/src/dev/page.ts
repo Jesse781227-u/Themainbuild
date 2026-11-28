@@ -189,9 +189,10 @@ footer { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 8px; p
   function newPhone() { var n = '23480'; for (var i = 0; i < 8; i++) n += Math.floor(Math.random() * 10); return n; }
   // The owner tab is always a new business owner until signup is done; the customer tab is a customer.
   var phone = read(KEY) || (CFG.role === 'customer' ? CFG.defaultPhone : newPhone());
-  // Opened from a shopper's card ("Chat with seller"): the same person, now in the seller's chat.
+  // ?as=<number>: chat as that number (a shopper's card opens the seller's chat as the same person;
+  // /dev/owner?as= opens the owner of the mock shops from npm run seed:shops).
   var PARAMS = new URLSearchParams(location.search);
-  if (CFG.role === 'customer' && PARAMS.get('as')) phone = PARAMS.get('as');
+  if (PARAMS.get('as')) phone = PARAMS.get('as');
   store(phone);
   var bot = CFG.botNumber;   // the customer tab learns its shop from the owner tab (see findShop)
   var title = CFG.title;
