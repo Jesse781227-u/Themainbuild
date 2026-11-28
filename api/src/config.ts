@@ -58,9 +58,10 @@ const schema = z.object({
   GROQ_MODEL: z.string().default('openai/gpt-oss-120b'),
   GROQ_FALLBACK_MODEL: z.string().default('openai/gpt-oss-20b'),
   // TODO(jesse): confirm the Gemini model to use in production.
-  GEMINI_MODEL: z.string().default('gemini-3.7-flash'),
+  // Flash-Lite first: it answers in ~2s, so a chat reply fits the agent's 8s even with a few steps.
+  GEMINI_MODEL: z.string().default('gemini-3.1-flash-lite'),
   // Tried in order when the main model is busy or too slow (comma separated).
-  GEMINI_FALLBACK_MODEL: z.string().default('gemini-flash-latest,gemini-3.1-flash-lite'),
+  GEMINI_FALLBACK_MODEL: z.string().default('gemini-3.7-flash,gemini-flash-latest'),
   // The conversation agent (bots/agent.ts): on unless "false"; time and step limits per message.
   AGENT_ENABLED: optionalString,
   AGENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30_000).default(8000),

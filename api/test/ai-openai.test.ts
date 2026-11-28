@@ -60,6 +60,16 @@ test('groq: a rate-limited model is skipped for as long as Groq asks; then the b
   assert.equal(groqProvider({ ...cfg, GROQ_API_KEY: undefined }), null, 'no key, no Groq');
 });
 
+test('groq: refused (blocked network or bad key) is left alone for a while, not asked every message', async () => {
+  const denied = () => new Response(JSON.stringify({ error: { message: 'Access denied. Please check your network settings.' } }), { status: 403 });
+  const { seen, doFetch } = server([denied()]);
+  const groq = groqProvider(cfg, doFetch)!;
+  const turn = () => groq.converse!({ system: 's', turns: [{ role: 'user', text: 'hi' }], tools: [], mode: 'text', timeoutMs: 5000 });
+  await assert.rejects(turn(), /GROQ_FAILED: 403 Access denied/);
+  await assert.rejects(turn(), /GROQ_FAILED/);
+  assert.equal(seen.length, 1, 'one call, then neither model is asked again');
+});
+
 test('chain: Groq first; rate limited or a photo → Gemini; menus only Gemini has', async () => {
   const { doFetch } = server([limited(), limited(), ok({ content: null, tool_calls: [{ id: 'x', function: { name: 'setHours', arguments: '{}' } }] })]);
   const gemini: LLMProvider & { asked: string[] } = {

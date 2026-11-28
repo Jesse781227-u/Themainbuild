@@ -55,6 +55,7 @@ const quotaUntil = new Map<string, number>();
 // customers get the instant answers straight away instead of waiting out each timeout.
 const breaker = { fails: 0, restUntil: 0 };
 export const REST_MS = 60_000;
+const BUSY_MS = 60_000;
 export const modelsResting = (now = Date.now()) => breaker.restUntil > now;
 export function resetBreaker() { breaker.fails = 0; breaker.restUntil = 0; quotaUntil.clear(); }
 const noteResult = (ok: boolean) => {
@@ -96,8 +97,8 @@ const geminiType = { string: 'STRING', number: 'NUMBER', integer: 'INTEGER', boo
 
 export function geminiProvider(cfg: Pick<Config, 'GEMINI_API_KEY' | 'GEMINI_MODEL' | 'GEMINI_FALLBACK_MODEL'>, doFetch: typeof fetch = (...a) => fetch(...a)): LLMProvider | null {
   if (!cfg.GEMINI_API_KEY) return null;
-  // Gemini sometimes answers 429/500/503 ("high demand") or hangs. Each call gets a time limit; a busy
-  // or slow main model gets one quick retry, then the fallback model.
+  // Gemini sometimes answers 429/500/503 ("high demand") or hangs. Each call gets a time limit; a slow
+  // or failing main model gets one quick retry, then the fallback model. A busy one is skipped.
   const gemini = async (init: RequestInit, timeoutMs = CHAT_TIMEOUT_MS) => {
     const models = [...new Set([cfg.GEMINI_MODEL, ...String(cfg.GEMINI_FALLBACK_MODEL ?? '').split(',')].map(m => m.trim()).filter(Boolean))];
     let last: Response | null = null;
@@ -111,6 +112,9 @@ export function geminiProvider(cfg: Pick<Config, 'GEMINI_API_KEY' | 'GEMINI_MODE
         try {
           last = await doFetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
           if (![429, 500, 503].includes(last.status)) { noteResult(true); return last; }
+          // "High demand" (503): this model is overloaded, so skip it for a minute and ask the next
+          // one now, instead of losing seconds on a retry while the customer waits.
+          if (last.status === 503) { quotaUntil.set(model, Date.now() + BUSY_MS); break; }
           // Out of quota (not just busy): skip this model for a while instead of retrying it.
           if (last.status === 429) {
             const wait = quotaWait(await last.clone().text().catch(() => ''));

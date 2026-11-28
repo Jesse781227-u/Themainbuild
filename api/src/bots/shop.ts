@@ -269,11 +269,12 @@ export async function handleShop(ctx: ShopContext, deps: BotDeps) {
   }
 
   // ── Free text ──
-  // Exact things answer at once (free); anything conversational goes to the agent; if the agent
-  // can't answer, the old routing and menus do.
-  let intent = await shopIntent(lower, text, run.agent ? null : deps.llm, db, businessId, { fuzzy: !(run.agent && conversational(lower)) });
+  // With the AI on, it reads every message; only one-word commands ("cart", "checkout") answer at
+  // once. When the AI can't answer (down, too slow), the keyword reader and menus do.
+  let intent = run.agent ? exactIntent(lower) : await shopIntent(lower, text, deps.llm, db, businessId);
   if (!intent && run.agent) {
     if (await shopAgent(ctx, run, business, customer, text, reply)) return;
+    if (run.first && await firstMessage(ctx, { ...run, agent: false }, business, customer, text, reply)) return;
     intent = await shopIntent(lower, text, deps.llm, db, businessId, { fuzzy: true });
   }
   switch (intent?.tool) {
@@ -391,6 +392,8 @@ async function firstMessage(ctx: ShopContext, run: Run, business: Business, cust
 
   // Just a greeting: the welcome and a few light options, no carousel.
   if (GREETING.test(lower)) { await welcomeOnly(ctx, run, business, customer, reply); return true; }
+  // With the AI on, it answers everything else (after the welcome line), so it reads what they said.
+  if (run.agent) return false;
   const welcome = closed ? `${shortWelcome(business, customer)}\n\n${closed}` : shortWelcome(business, customer);
 
   // Asking to see everything: the welcome line, then the sections.
@@ -549,6 +552,16 @@ async function shopAgent(ctx: ShopContext, run: Run, business: Business, custome
   await saveMemory(db, conversationId, remember(memory, text, r.text, r.calls.map(c => c.name)));
   if (r.finish) await r.finish(r.text); else await reply(intro(r.text), { ...run.state, step: run.state.step ?? 'browse' });
   return true;
+}
+
+// Whole-message commands: these mean one thing, so they skip the AI.
+function exactIntent(lower: string): ToolChoice | null {
+  const t = lower.trim().replace(/[.!?]+$/, '');
+  if (/^(menu|start|catalog(ue)?|price ?list)$/.test(t)) return { tool: 'showMenu', args: {} };
+  if (/^(cart|my cart|view cart|basket)$/.test(t)) return { tool: 'viewCart', args: {} };
+  if (/^(checkout|check out|place order)$/.test(t)) return { tool: 'checkout', args: {} };
+  if (/^(track|track order|track my order|order status)$/.test(t)) return { tool: 'orderStatus', args: {} };
+  return null;
 }
 
 async function shopIntent(lower: string, text: string, llm: LLMProvider | null, db: Firestore, businessId: string, opts: { fuzzy?: boolean } = {}): Promise<ToolChoice | null> {

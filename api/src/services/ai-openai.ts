@@ -10,6 +10,7 @@ import type { AgentTurn, LLMProvider, ToolSpec } from './ai';
 import { log } from '../lib/logger';
 
 const CHAT_TIMEOUT_MS = 30_000;
+const REFUSED_MS = 10 * 60_000;
 const skipUntil = new Map<string, number>(); // `${provider}:${model}` → time it may be asked again
 export function resetOpenAiSkips() { skipUntil.clear(); }
 
@@ -99,8 +100,15 @@ export function openAiCompatProvider(o: Opts, doFetch: typeof fetch = (...a) => 
       if (res.ok) return (await res.json()) as ChatJson;
       const text = await res.text().catch(() => '');
       last = `${res.status} ${text.match(/"message":\s*"([^"]{0,160})/)?.[1] ?? ''}`.trim();
-      if (res.status === 429) skipUntil.set(`${o.name}:${model}`, Date.now() + retryAfterMs(res.headers, text));
-      else if (res.status < 500 && res.status !== 408) break; // a bad request won't get better on another model
+      if (res.status === 429) { skipUntil.set(`${o.name}:${model}`, Date.now() + retryAfterMs(res.headers, text)); continue; }
+      // Refused outright (a bad key, or Groq blocks this network: "Access denied"): no model here will
+      // answer, so leave this provider alone for 10 minutes and let the next one have the time.
+      if (res.status === 401 || res.status === 403) {
+        for (const m of models) skipUntil.set(`${o.name}:${m}`, Date.now() + REFUSED_MS);
+        log('warn', 'llm_provider_refused', { provider: o.name, status: res.status, error: last.slice(0, 160) });
+        break;
+      }
+      if (res.status < 500 && res.status !== 408) break; // a bad request won't get better on another model
     }
     throw new Error(`${o.name.toUpperCase()}_FAILED: ${last || 'no answer'}`);
   };

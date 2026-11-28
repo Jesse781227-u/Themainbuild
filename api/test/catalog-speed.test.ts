@@ -1,5 +1,5 @@
 import { clearFirestore, db, seed } from './helpers';
-import { geminiProvider } from '../src/services/ai';
+import { geminiProvider, resetBreaker } from '../src/services/ai';
 import { matchImportPhotos } from '../src/services/import-photos';
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,4 +45,20 @@ test('photos from a PDF are matched in the background and added to the products'
   assert.deepEqual((await db.get(db.doc('products', 'p-boots')))!.images, ['https://r/media/p/1.jpg'], 'photo 1 shows the boots');
   assert.deepEqual((await db.get(db.doc('products', 'p-hoodie')))!.images, ['https://x/own.jpg'], 'an existing photo is kept');
   assert.equal(await matchImportPhotos(db, llm, images, 'job1'), null, 'only once');
+});
+
+test('chat: a busy ("high demand") model is skipped at once and for a minute; the next one answers', async () => {
+  resetBreaker();
+  const calls: string[] = [];
+  const llm = geminiProvider(cfg, (async (url: string) => {
+    const model = /models\/([^:]+)/.exec(url)![1];
+    calls.push(model);
+    if (model === 'main') return new Response('{"error":{"code":503,"message":"This model is currently experiencing high demand."}}', { status: 503 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Hi 👋' }] } }] }), { status: 200 });
+  }) as typeof fetch)!;
+  const turn = () => llm.converse!({ system: 's', turns: [{ role: 'user', text: 'hi' }], tools: [], mode: 'text', timeoutMs: 5000 });
+  assert.equal((await turn()).text, 'Hi 👋');
+  assert.equal((await turn()).text, 'Hi 👋');
+  assert.deepEqual(calls, ['main', 'backup', 'backup'], 'no retry on a busy model, and not asked again next message');
+  resetBreaker();
 });
