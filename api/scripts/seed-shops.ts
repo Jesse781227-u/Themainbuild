@@ -5,7 +5,8 @@
 // The owner chat still starts as a brand-new owner: these shops belong to one test owner number
 // (MOCK_OWNER), opened with /dev/owner?as=<number> to see their order alerts.
 //
-//   npm run seed:shops            (with `npm run dev` running; re-running skips shops already there)
+//   npm run seed:shops            (with `npm run dev` running; re-running skips shops already there,
+//                                  but gives their products the photos in mock-photos.ts if they have none)
 //
 // It refuses to run against anything but the local emulator.
 import fs from 'node:fs';
@@ -18,6 +19,7 @@ import { createCategories, createProduct } from '../src/services/catalog';
 import { saveZone } from '../src/services/delivery';
 import { addShop } from '../src/services/owners';
 import { saveWhatsAppConnection } from '../src/services/whatsapp';
+import { PHOTOS } from './mock-photos';
 
 export const MOCK_OWNER = '+2348100000000';
 
@@ -183,12 +185,25 @@ const variantsFor = (sizes: string[], stock: number) => ({
   variants: sizes.map((s, i) => ({ id: `v${i + 1}`, label: s, options: { [/inch/.test(sizes[0]) ? 'Length' : 'Size']: s }, priceKobo: null, stock })),
 });
 
-export async function seedShops(db: Firestore, cfg: Config, say: (line: string) => void = () => {}) {
+// photos: product name → image URL (main() passes the local copies of PHOTOS; tests pass none).
+export async function seedShops(db: Firestore, cfg: Config, say: (line: string) => void = () => {}, photos: Record<string, string> = {}) {
   const at = new Date().toISOString();
-  let made = 0, products = 0;
+  let made = 0, products = 0, photosAdded = 0;
   for (const [i, s] of SHOPS.entries()) {
     const id = `mock-${s.slug}`;
-    if (await db.get(db.doc(C.businesses, id))) { say(`  · ${s.name} is already there`); continue; }
+    if (await db.get(db.doc(C.businesses, id))) {
+      // Already there: just add the real photos to products that have none yet.
+      let added = 0;
+      for (const p of await db.query(C.products, [['businessId', '==', id]])) {
+        const photo = photos[String(p.name)];
+        const now = (p.images as string[] | undefined) ?? [];
+        // No photo yet, or still pointing at Wikimedia/Flickr (from before the local copies).
+        if (photo && now[0] !== photo && (!now.length || /wikimedia|flickr/.test(now[0]))) { await db.update(db.doc(C.products, p._id), { images: [photo], updatedAt: at }); added++; }
+      }
+      say(`  · ${s.name} is already there${added ? ` (${added} photos added)` : ''}`);
+      photosAdded += added;
+      continue;
+    }
     const n = String(i + 1).padStart(2, '0');
     const business: Business = {
       id, name: s.name, category: s.category, ownerName: null, city: s.city, area: s.area, address: s.address, landmark: s.landmark ?? null,
@@ -203,7 +218,7 @@ export async function seedShops(db: Firestore, cfg: Config, say: (line: string) 
     for (const [c, items] of Object.values(s.sections).entries()) {
       for (const [name, naira, description, sizes] of items) {
         const stock = 10 + ((name.length * 7) % 25);
-        await createProduct(db, { businessId: id, name, priceKobo: naira * 100, description: description ?? '', categoryId: cats[c].id, stock: sizes ? null : stock, ...(sizes ? variantsFor(sizes, 6) : {}) });
+        await createProduct(db, { businessId: id, name, priceKobo: naira * 100, description: description ?? '', images: photos[name] ? [photos[name]] : [], categoryId: cats[c].id, stock: sizes ? null : stock, ...(sizes ? variantsFor(sizes, 6) : {}) });
         products++;
       }
     }
@@ -213,7 +228,41 @@ export async function seedShops(db: Firestore, cfg: Config, say: (line: string) 
     made++;
     say(`  ✓ ${s.name} (${s.area}, ${s.city})  ${cfg.API_BASE_URL}/dev/customer?wa=23480200000${n}`);
   }
-  return { made, products };
+  return { made, products, photos: photosAdded };
+}
+
+// Each photo in PHOTOS, downloaded once (slowly: Wikimedia throttles bursts) and kept by the dev
+// server (PUT /dev/photo), so the chat shows them from localhost. Already there: not fetched again.
+async function localPhotos(base: string, say: (line: string) => void) {
+  const { createHash } = await import('node:crypto');
+  const out: Record<string, string> = {};
+  const byUrl = new Map<string, string>();
+  const names = Object.keys(PHOTOS);
+  say(`Getting ${names.length} product photos (first time takes a few minutes)…`);
+  let fetched = 0, failed = 0;
+  for (const name of names) {
+    const src = PHOTOS[name].url;
+    if (byUrl.has(src)) { out[name] = byUrl.get(src)!; continue; }
+    const id = `mock_${createHash('sha1').update(src).digest('hex').slice(0, 16)}`;
+    const mine = `${base}/dev/media/devmedia_${id}`;
+    if ((await fetch(mine).catch(() => null))?.ok) { out[name] = mine; byUrl.set(src, mine); continue; }
+    let img: Response | null = null;
+    for (const [i, u] of [src, src, src.replace('/500px-', '/330px-'), src.replace('/500px-', '/330px-')].entries()) {
+      img = await fetch(u, { headers: { 'user-agent': 'RelayDevSeed/1.0 (local testing script)' } }).catch(() => null);
+      if (img?.ok) break;
+      const wait = Math.min(Number(img?.headers.get('retry-after')) || 5 * 2 ** i, 40);
+      await new Promise(r => setTimeout(r, wait * 1000));
+    }
+    const type = img?.headers.get('content-type')?.split(';')[0] ?? '';
+    if (!img?.ok || !/^image\/(jpeg|png|webp)$/.test(type)) { failed++; say(`  ✗ no photo for ${name} (try again later)`); continue; }
+    const put = await fetch(`${base}/dev/photo/${id}`, { method: 'PUT', headers: { 'content-type': type }, body: await img.arrayBuffer() });
+    if (!put.ok) throw new Error(`The dev server refused the photo (${put.status}). Is \`npm run dev\` running?`);
+    out[name] = mine; byUrl.set(src, mine); fetched++;
+    if (fetched % 20 === 0) say(`  ${fetched} photos so far…`);
+    await new Promise(r => setTimeout(r, 1200));
+  }
+  say(`  ✓ ${Object.keys(out).length} photos ready${failed ? `, ${failed} missing (run it again later for those)` : ''}`);
+  return out;
 }
 
 async function main() {
@@ -222,8 +271,9 @@ async function main() {
   const env = { RELAY_ENV: 'development', FIREBASE_PROJECT_ID: 'demo-relay', FIRESTORE_EMULATOR_HOST: host, ...devVars(), META_SEND_MODE: 'log' };
   try { await fetch(`http://${host}/`); } catch { throw new Error(`The local database isn't running at ${host}. Start it with \`npm run dev\` from the repo root first.`); }
   const cfg = getConfig(env);
-  const { made, products } = await seedShops(getDb(env), cfg, line => console.log(line));
-  console.log(`\n${made} shops and ${products} products added.`);
+  const local = await localPhotos(cfg.API_BASE_URL, line => console.log(line));
+  const { made, products, photos } = await seedShops(getDb(env), cfg, line => console.log(line), local);
+  console.log(`\n${made} shops and ${products} products added${photos ? `; ${photos} photos added to products already there` : ''}.`);
   console.log(`All shops:        ${cfg.API_BASE_URL}/dev/shops`);
   console.log(`Shopper search:   ${cfg.API_BASE_URL}/dev/shopper`);
   console.log(`Their owner chat: ${cfg.API_BASE_URL}/dev/owner?as=${MOCK_OWNER.slice(1)}  (order alerts; SWITCH between shops)`);

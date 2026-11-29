@@ -26,7 +26,7 @@ test('mock shops: all of them are live, connected and stocked; running it again 
     assert.equal(b.status, 'active');
     assert.equal((await doc('whatsappConnections', `mock-${s.slug}`)).status, 'connected');
   }
-  assert.deepEqual(await seedShops(db, getConfig(env)), { made: 0, products: 0 });
+  assert.deepEqual(await seedShops(db, getConfig(env)), { made: 0, products: 0, photos: 0 });
 });
 
 test('mock shops: every shop answers "hi" and shows its menu', async () => {

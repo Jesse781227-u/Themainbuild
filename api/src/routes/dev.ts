@@ -178,6 +178,19 @@ export function devRoutes(getApp: () => { fetch: (req: Request, env: Env, ctx?: 
     return c.json({ success: res.status === 200, status: res.status, mediaId });
   });
 
+  // The mock shops' product photos (npm run seed:shops), kept here so the dev chat doesn't hang on
+  // Wikimedia, which throttles repeat downloads.
+  r.put('/photo/:id', async c => {
+    const id = c.req.param('id');
+    const type = c.req.header('content-type') ?? '';
+    if (!/^mock_[a-z0-9]{8,40}$/.test(id) || !c.env.PRODUCT_IMAGES) return c.body(null, 400);
+    if (!/^image\/(jpeg|png|webp)$/.test(type)) return c.body(null, 415);
+    const bytes = await c.req.arrayBuffer();
+    if (!bytes.byteLength || bytes.byteLength > 5_000_000) return c.body(null, 413);
+    await c.env.PRODUCT_IMAGES.put(devMediaKey(`${DEV_MEDIA_PREFIX}${id}`), bytes, { httpMetadata: { contentType: type } });
+    return c.json({ url: `${getConfig(c.env).API_BASE_URL}/dev/media/${DEV_MEDIA_PREFIX}${id}` });
+  });
+
   // Shows an uploaded photo or file back on the chat screen.
   r.get('/media/:id', async c => {
     const id = c.req.param('id');
