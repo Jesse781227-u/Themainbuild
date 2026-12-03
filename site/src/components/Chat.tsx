@@ -29,7 +29,7 @@ function rich(text: string) {
   ));
 }
 
-const Ticks = ({ read }: { read: boolean }) => (
+export const Ticks = ({ read }: { read: boolean }) => (
   <svg className="ticks" width="16" height="11" viewBox="0 0 16 11"><path fill={read ? '#53BDEB' : '#8696A0'} d="M11.07.65 10.4.1a.4.4 0 0 0-.58.07L4.6 6.72 2.57 4.97a.4.4 0 0 0-.56.04l-.54.62a.4.4 0 0 0 .04.57l2.86 2.47a.4.4 0 0 0 .58-.06l6.17-7.4a.4.4 0 0 0-.05-.56zm3.9 0L14.3.1a.4.4 0 0 0-.58.07L8.5 6.72l-.6-.52-.94 1.13 1.32 1.14a.4.4 0 0 0 .58-.06l6.17-7.4a.4.4 0 0 0-.05-.56z" /></svg>
 );
 
@@ -37,8 +37,8 @@ function Meta({ m, read }: { m: Msg; read: boolean }) {
   return <span className="meta">{m.time}{m.side === 'out' && <Ticks read={read} />}</span>;
 }
 
-const ReplyIcon = () => <svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z" /></svg>;
-const LinkIcon = () => <svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M14 3v2h3.6l-9.8 9.8 1.4 1.4L19 6.4V10h2V3h-7zm5 16H5V5h7V3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2v-7h-2v7z" /></svg>;
+export const ReplyIcon = () => <svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z" /></svg>;
+export const LinkIcon = () => <svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M14 3v2h3.6l-9.8 9.8 1.4 1.4L19 6.4V10h2V3h-7zm5 16H5V5h7V3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2v-7h-2v7z" /></svg>;
 const ListIcon = () => <svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z" /></svg>;
 
 function Photo({ src }: { src: string }) {
@@ -115,7 +115,7 @@ const CALL = 'M20 15.5c-1.25 0-2.45-.2-3.57-.57a1 1 0 0 0-1.02.24l-2.2 2.2a15.07
 const DOTS = 'M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z';
 const MIC = 'M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3a5.3 5.3 0 0 1-10.6 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-1.7z';
 
-function Header({ s, typing }: { s: ChatScript; typing: boolean }) {
+export function Header({ s, typing = false }: { s: Pick<ChatScript, 'device' | 'title' | 'subtitle' | 'avatar'>; typing?: boolean }) {
   const sub = typing ? 'typing…' : s.subtitle;
   if (s.device === 'iphone') {
     return (
@@ -137,7 +137,7 @@ function Header({ s, typing }: { s: ChatScript; typing: boolean }) {
   );
 }
 
-function Composer({ device }: { device: Device }) {
+export function Composer({ device }: { device: Device }) {
   if (device === 'iphone') {
     return (
       <div className="cp cp-ios">
@@ -153,7 +153,7 @@ function Composer({ device }: { device: Device }) {
   );
 }
 
-const TypingDots = () => (
+export const TypingDots = () => (
   <motion.div className="bubble in tail typing-bubble" initial={{ y: 8, scale: 0.9 }} animate={{ y: 0, scale: 1 }}>
     {[0, 1, 2].map(i => <motion.i key={i} animate={{ y: [0, -4, 0], opacity: [0.4, 1, 0.4] }} transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15 }} />)}
   </motion.div>

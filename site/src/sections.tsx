@@ -2,7 +2,8 @@
 // Photos in /public/photos come from Wikimedia Commons (see public/photos/CREDITS.md); the blue and
 // mustard dresses are recoloured copies of the cowrie print dress, to show "other colours".
 import { AnimatePresence, motion, useInView } from 'framer-motion';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Composer, Header, LinkIcon, ReplyIcon, Ticks, TypingDots } from './components/Chat';
 import { Phone, StatusBar } from './components/Phone';
 import { PHOTOS } from './demos/scripts';
 import { company } from './company';
@@ -27,8 +28,6 @@ function useScene(times: number[], hold = 4000) {
   return { ref, step };
 }
 
-const Tick = () => <svg width="16" height="11" viewBox="0 0 16 11"><path d="M1 6l3 3 6-7M6 9l1 1 7-8" fill="none" stroke="#53BDEB" strokeWidth="1.6" strokeLinecap="round" /></svg>;
-const Back = ({ c = '#fff' }: { c?: string }) => <svg width="22" height="22" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke={c} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 // ── Opening: a phone at night, filling with customers, and Relay answering every one ──
 const NIGHT: { who: string; ask: string; done: string; t: string; fresh?: boolean }[] = [
@@ -38,28 +37,25 @@ const NIGHT: { who: string; ask: string; done: string; t: string; fresh?: boolea
   { who: 'Tolu', ask: 'abeg is the blue one still available', done: 'Relay replied. Added to cart', t: '01:07' },
   { who: 'Chioma', ask: 'saw your status. I want the top', done: 'From your Status. Paid ₦18,500 ✓', t: '02:13', fresh: true },
 ];
+// Customers' messages arriving at night; Relay answers each one. No phone frame, just the messages.
 function Night() {
   const [n, setN] = useState(1);
   useEffect(() => { const id = window.setInterval(() => setN(x => (x >= NIGHT.length + 2 ? 1 : x + 1)), 1700); return () => clearInterval(id); }, []);
-  const shown = NIGHT.slice(0, Math.min(n, NIGHT.length)).reverse();
+  const shown = NIGHT.slice(0, Math.min(n, NIGHT.length)).reverse().slice(0, 4);
   return (
-    <div className="lock">
-      <StatusBar device="iphone" time="02:14" dark />
-      <div className="lock-clock"><span>Wednesday 3 December</span><b>02:14</b></div>
-      <div className="lock-list">
-        <AnimatePresence initial={false}>
-          {shown.map((x, k) => (
-            <motion.div layout key={x.t} className="note" initial={{ opacity: 0, y: -30, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.45, ease }}>
-              <i className="note-app" />
-              <div className="note-body">
-                <div className="note-top"><b>{x.who}</b><span>{x.t}</span></div>
-                <p>{x.ask}</p>
-                <motion.span className={`note-done${x.fresh ? ' fresh' : ''}`} initial={{ opacity: 0, height: 0 }} animate={k === 0 && n <= NIGHT.length ? { opacity: 0, height: 0 } : { opacity: 1, height: 'auto' }} transition={{ duration: 0.35, delay: 0.5 }}>{x.done}</motion.span>
-              </div>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
+    <div className="feed" aria-label="Customer messages at night, each answered by Relay">
+      <AnimatePresence initial={false}>
+        {shown.map((x, k) => (
+          <motion.div layout key={x.t} className="note" initial={{ opacity: 0, y: -30, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.94 }} transition={{ duration: 0.45, ease }}>
+            <i className="note-app" />
+            <div className="note-body">
+              <div className="note-top"><b>{x.who}</b><span>{x.t}</span></div>
+              <p>{x.ask}</p>
+              <motion.span className={`note-done${x.fresh ? ' fresh' : ''}`} initial={{ opacity: 0, height: 0 }} animate={k === 0 && n <= NIGHT.length ? { opacity: 0, height: 0 } : { opacity: 1, height: 'auto' }} transition={{ duration: 0.35, delay: 0.5 }}>{x.done}</motion.span>
+            </div>
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }
@@ -70,12 +66,9 @@ export function Opening() {
       <div className="wrap hx-in">
         <h1 className="hx-h1">
           <motion.span className="hx-a" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, ease }}>Reach more <em>buyers.</em></motion.span>
-          <motion.span className="hx-b" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.25, ease }}>Keep selling while you’re <em>closed.</em></motion.span>
+          <motion.span className="hx-b" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.2, ease }}>Keep selling while you’re <em>closed.</em></motion.span>
         </h1>
-        <motion.div className="hx-phone" initial={{ opacity: 0, y: 60, rotate: 3 }} animate={{ opacity: 1, y: 0, rotate: -2 }} transition={{ duration: 1.1, delay: 0.15, ease }}>
-          <Phone device="iphone" maxWidth={300} label="A phone at 2am, full of customer messages that Relay has answered"><Night /></Phone>
-        </motion.div>
-        <motion.div className="hx-side" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.7, duration: 0.8 }}>
+        <motion.div className="hx-side" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.6, duration: 0.8 }}>
           <p>Customers message you at 2am and you’re asleep. By morning, they’ve bought from someone else.</p>
           <p>Relay answers every chat and takes the payment for you. It also puts your products in front of new buyers.</p>
           <div className="op-cta">
@@ -83,6 +76,7 @@ export function Opening() {
             <a className="link light" href="#day">See a day of orders ↓</a>
           </div>
         </motion.div>
+        <motion.div className="hx-feed" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4, duration: 0.8 }}><Night /></motion.div>
       </div>
     </section>
   );
@@ -145,48 +139,76 @@ function StatusCard() {
     </div>
   );
 }
+const Eye = () => <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#fff" d="M12 5C6.5 5 2.7 9.3 1.5 12c1.2 2.7 5 7 10.5 7s9.3-4.3 10.5-7C21.3 9.3 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" /></svg>;
+const AndroidBack = ({ c }: { c: string }) => <svg width="24" height="24" viewBox="0 0 24 24"><path fill={c} d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z" /></svg>;
 function OwnerStatus() {
   return (
     <div className="sv">
       <StatusBar device="android" time="10:42" dark />
       <div className="sv-bars"><i className="full" /><i className="run"><b /></i><i /></div>
-      <div className="sv-top"><Back /><img src={PHOTOS.tee} alt="" /><div><b>My status</b><span>Just now</span></div><span className="sv-dots">⋮</span></div>
+      <div className="sv-top"><AndroidBack c="#fff" /><img src={PHOTOS.tee} alt="" /><div><b>My status</b><span>Just now</span></div><span className="sv-dots">⋮</span></div>
       <div className="sv-stage"><StatusCard /></div>
       <p className="sv-cap">Your size is back 😍 Reply to order</p>
-      <div className="sv-ment"><span className="at">@</span><span>You mentioned <b>Amaka, Ifeoma</b> and <b>Zainab</b></span></div>
-      <div className="sv-foot"><span className="eye">👁</span> 64 views<span className="up">⌃</span></div>
+      <div className="sv-ment"><span className="at">@</span><span>Mentioned <b>Amaka, Ifeoma</b> and <b>Zainab</b></span></div>
+      <div className="sv-foot"><span className="up"><svg width="14" height="8" viewBox="0 0 14 8"><path d="M1 7l6-6 6 6" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" /></svg></span><Eye /> 64</div>
     </div>
   );
 }
-function CustomerChat() {
-  const { ref, step } = useScene([600, 2200, 3600, 5000]);
+
+// A message row in the real WhatsApp styling (components/Chat.tsx classes).
+function Row({ side, gap, children, time, read = true }: { side: 'in' | 'out'; gap?: boolean; children: ReactNode; time: string; read?: boolean }) {
   return (
-    <div className="cc" ref={ref}>
+    <motion.div className={`row ${side}${gap ? ' gap' : ''}`} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
+      <div className={`bubble ${side} tail`}><span className="txt">{children}</span><span className="meta">{time}{side === 'out' && <Ticks read={read} />}</span></div>
+    </motion.div>
+  );
+}
+function Buttons({ items, icon = 'reply' }: { items: string[]; icon?: 'reply' | 'link' }) {
+  return (
+    <motion.div className="row in" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }}>
+      <div className="group wa-btns">{items.map(b => <div key={b} className="wa-btn">{icon === 'link' ? <LinkIcon /> : <ReplyIcon />}{b}</div>)}</div>
+    </motion.div>
+  );
+}
+const Typing = () => <motion.div className="row in gap" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><TypingDots /></motion.div>;
+
+function CustomerChat() {
+  const { ref, step } = useScene([600, 2400, 3400, 4600, 6200]);
+  return (
+    <div className="wa wa-iphone" ref={ref}>
       <StatusBar device="iphone" time="10:43" />
+      <Header s={{ device: 'iphone', title: 'Tee’s Closet', subtitle: 'Business account', avatar: <img src={PHOTOS.tee} alt="" /> }} typing={step === 3} />
+      <div className="body">
+        <div className="wallpaper" />
+        <div className="stack">
+          <div className="chip">Today</div>
+          {step >= 1 && (
+            <motion.div className="row in gap" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
+              <div className="group">
+                <div className="bubble in tail media">
+                  <div className="quote"><div><b>Tee’s Closet · Status</b><span><span className="at sm">@</span> You were mentioned</span></div><div className="quote-th"><StatusCard /></div></div>
+                  <span className="txt">Your size is back 😍 Reply to order</span>
+                  <span className="meta">10:42</span>
+                </div>
+                <div className="wa-btn">View status</div>
+              </div>
+            </motion.div>
+          )}
+          {step >= 2 && <Row side="out" gap time="10:43">I want it in size 12 😍</Row>}
+          {step === 3 && <Typing />}
+          {step >= 4 && <Row side="in" gap time="10:43">Size 12 is available 👌 It’s ₦18,500. Should I add it to your cart?</Row>}
+          {step >= 4 && <Buttons items={['Add size 12', 'See more tops']} />}
+          {step >= 5 && <Row side="out" gap time="10:44">Add size 12</Row>}
+        </div>
+      </div>
+      <Composer device="iphone" />
       <AnimatePresence>
         {step === 1 && (
-          <motion.div className="cc-banner" initial={{ y: -90 }} animate={{ y: 0 }} exit={{ y: -90, opacity: 0 }} transition={{ duration: 0.45, ease }}>
+          <motion.div className="cc-banner" initial={{ y: -110 }} animate={{ y: 0 }} exit={{ y: -110 }} transition={{ duration: 0.45, ease }}>
             <i className="note-app" /><div><b>Tee’s Closet</b><p>Mentioned you in their status</p></div>
           </motion.div>
         )}
       </AnimatePresence>
-      <div className="cc-head"><Back c="#007AFF" /><img src={PHOTOS.tee} alt="" /><div><b>Tee’s Closet</b><span>Business account</span></div></div>
-      <div className="cc-body">
-        {step >= 1 && (
-          <motion.div className="cc-ment" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease }}>
-            <div className="cc-ment-in"><div className="cc-thumb"><StatusCard /></div><div><span className="at">@</span><b>Status</b><p>Tee’s Closet mentioned you</p></div></div>
-            <span className="cc-view">View status</span>
-          </motion.div>
-        )}
-        {step >= 2 && <motion.div className="bub out" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>I want it in size 12 😍<small>10:43 <Tick /></small></motion.div>}
-        {step >= 3 && (
-          <motion.div className="bub in" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-            Size 12 is available 👌 ₦18,500. Should I add it to your cart?<small>10:43</small>
-          </motion.div>
-        )}
-        {step >= 3 && <motion.div className="cc-btns" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><span>Add size 12</span><span>See more tops</span></motion.div>}
-        {step >= 4 && <motion.div className="cc-paid" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}>Paid ₦18,500 ✓</motion.div>}
-      </div>
     </div>
   );
 }
@@ -220,48 +242,59 @@ const HITS = [
 ];
 const PICK = 1;
 function ShopperPhone() {
-  const { ref, step } = useScene([500, 1600, 3000, 4000, 5600, 6600, 7600, 8800, 10200], 4500);
-  const seller = step >= 8;
-  const slide = step >= 5 ? -(PICK * 0.82 * 100) : 0;
+  const { ref, step } = useScene([500, 1700, 3000, 3900, 5400, 6500, 7400, 8600, 9800], 4500);
+  const seller = step >= 7;
+  const slide = step >= 5 ? -(PICK * 76) : 0;
   return (
     <div className="sp" ref={ref}>
-      <StatusBar device="android" time="14:06" />
-      <AnimatePresence initial={false}>
-        {!seller ? (
-          <motion.div key="relay" className="sp-chat" exit={{ x: '-30%', opacity: 0 }} transition={{ duration: 0.4, ease }}>
-            <div className="sp-head"><Back c="#111" /><img src="/logo.png" alt="" /><div><b>Relay</b><span>Find anything near you</span></div></div>
-            <div className="sp-body">
-              {step >= 1 && (
-                <motion.div className="bub out pic" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease }}>
-                  <img src={P('dress-cowrie-red')} alt="" />
-                  who sells this in Surulere?<small>14:05 <Tick /></small>
+      <motion.div className="wa wa-android" animate={{ x: seller ? '-25%' : 0 }} transition={{ duration: 0.45, ease }}>
+        <StatusBar device="android" time="14:05" />
+        <Header s={{ device: 'android', title: 'Relay', subtitle: 'Find anything near you', avatar: <img src="/logo.png" alt="" /> }} typing={step === 2} />
+        <div className="body">
+          <div className="wallpaper" />
+          <div className="stack">
+            <div className="chip">Today</div>
+            {step >= 1 && (
+              <motion.div className="row out gap" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
+                <div className="bubble out tail media pic"><div className="art"><img src={P('dress-cowrie-red')} alt="" /></div><span className="txt">who sells this in Surulere?</span><span className="meta">14:05<Ticks read /></span></div>
+              </motion.div>
+            )}
+            {step === 2 && <Typing />}
+            {step >= 3 && <Row side="in" gap time="14:05">Found 5 near Surulere 👇 The same dress, other colours and some that look like it.</Row>}
+            {step >= 4 && (
+              <motion.div className="row in carousel" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease }}>
+                <motion.div className="sp-track" animate={{ x: `${slide}%` }} transition={{ duration: 0.8, ease }}>
+                  {HITS.map((h, k) => (
+                    <div key={h.img} className={`sp-card${k === PICK && step >= 6 ? ' picked' : ''}`}>
+                      <div className="sp-img"><img src={h.img} alt="" /><span className={`sp-tag${h.tag === 'Same dress' ? ' same' : ''}`}>{h.tag}</span></div>
+                      <div className="sp-txt"><b>{h.name}</b><span className="sp-price">{h.price}</span><span>{h.shop} · {h.area}</span></div>
+                      <span className="sp-btn"><LinkIcon /> Chat with seller{k === PICK && step >= 6 && <motion.i className="tap" initial={{ scale: 0, opacity: 0.5 }} animate={{ scale: 3, opacity: 0 }} transition={{ duration: 0.7 }} />}</span>
+                    </div>
+                  ))}
                 </motion.div>
-              )}
-              {step === 2 && <motion.div className="bub in typing" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><i /><i /><i /></motion.div>}
-              {step >= 3 && <motion.div className="bub in" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>Found 5 near Surulere 👇 The same dress, other colours and some that look like it.<small>14:05</small></motion.div>}
-              {step >= 4 && (
-                <motion.div className="sp-rail" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease }}>
-                  <motion.div className="sp-track" animate={{ x: `${slide}%` }} transition={{ duration: 0.8, ease }}>
-                    {HITS.map((h, k) => (
-                      <div key={h.img} className={`sp-card${k === PICK && step >= 6 ? ' picked' : ''}`}>
-                        <div className="sp-img"><img src={h.img} alt="" /><span className={`sp-tag${h.tag === 'Same dress' ? ' same' : ''}`}>{h.tag}</span></div>
-                        <div className="sp-txt"><b>{h.name}</b><span className="sp-price">{h.price}</span><span>{h.shop} · {h.area}</span></div>
-                        <span className="sp-btn">↗ Chat with seller{k === PICK && step >= 6 && <motion.i className="tap" initial={{ scale: 0, opacity: 0.6 }} animate={{ scale: 3, opacity: 0 }} transition={{ duration: 0.7 }} />}</span>
-                      </div>
-                    ))}
-                  </motion.div>
-                </motion.div>
-              )}
+              </motion.div>
+            )}
+          </div>
+        </div>
+        <Composer device="android" />
+      </motion.div>
+      <AnimatePresence>
+        {seller && (
+          <motion.div key="seller" className="wa wa-android sp-seller" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ duration: 0.45, ease }}>
+            <StatusBar device="android" time="14:06" />
+            <Header s={{ device: 'android', title: 'Tee’s Closet', subtitle: 'Business account', avatar: <img src={PHOTOS.tee} alt="" /> }} typing={step === 8} />
+            <div className="body">
+              <div className="wallpaper" />
+              <div className="stack">
+                <div className="chip">Today</div>
+                <div className="chip notice">🔒 This business uses a secure service from Meta to manage this chat. Tap to learn more.</div>
+                {step >= 7 && <Row side="out" gap time="14:06">Hi! I’d like the Cowrie Print Maxi, blue (₦23,500). I found you on Relay.</Row>}
+                {step === 8 && <Typing />}
+                {step >= 9 && <Row side="in" gap time="14:06">Hi! 😊 The blue one is in stock in sizes 8 to 16. Which size do you wear?</Row>}
+                {step >= 9 && <Buttons items={['Size 10', 'Size 12', 'Size 14']} />}
+              </div>
             </div>
-          </motion.div>
-        ) : (
-          <motion.div key="seller" className="sp-chat" initial={{ x: '40%', opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.45, ease }}>
-            <div className="sp-head"><Back c="#111" /><img src={PHOTOS.tee} alt="" /><div><b>Tee’s Closet</b><span>Business account</span></div></div>
-            <div className="sp-body">
-              <motion.div className="bub out" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>Hi! I’d like the Cowrie Print Maxi, blue (₦23,500). I found you on Relay.<small>14:06 <Tick /></small></motion.div>
-              {step >= 9 && <motion.div className="bub in" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>Hi! 😊 The blue one is in stock, sizes 8 to 16. Which size do you wear?<small>14:06</small></motion.div>}
-              {step >= 9 && <motion.div className="cc-btns" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }}><span>Size 10</span><span>Size 12</span><span>Size 14</span></motion.div>}
-            </div>
+            <Composer device="android" />
           </motion.div>
         )}
       </AnimatePresence>
