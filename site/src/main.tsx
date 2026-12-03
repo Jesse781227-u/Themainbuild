@@ -4,6 +4,7 @@ import { MotionConfig } from 'framer-motion';
 import App from './App';
 import './phone.css';
 import './styles.css';
+import './sections.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

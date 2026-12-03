@@ -3,8 +3,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DEVICES, Phone } from './components/Phone';
 import { Chat } from './components/Chat';
 import { PaymentMatch, Receipt } from './components/Infographics';
-import { DAY, PHOTOS } from './demos/scripts';
+import { DAY } from './demos/scripts';
 import { company } from './company';
+import { Opening, Reach, Status, Found, NoSite } from './sections';
 
 const ease: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -67,53 +68,6 @@ function MobileCta() {
         </motion.div>
       )}
     </AnimatePresence>
-  );
-}
-
-function Opening() {
-  const ref = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end start'] });
-  const drift = [useTransform(scrollYProgress, [0, 1], [0, -120]), useTransform(scrollYProgress, [0, 1], [0, -60]), useTransform(scrollYProgress, [0, 1], [0, -180]), useTransform(scrollYProgress, [0, 1], [0, -90])];
-  const narrow = useViewport().w < 1000;
-  const lines = [['Stop losing', ''], ['orders in', ''], ['your', 'DMs.']];
-  const cards = [
-    { src: PHOTOS.ankaraTop, name: 'Ankara Off Shoulder Top', price: '₦18,500', note: 'Sold 02:13', cls: 'c1' },
-    { src: PHOTOS.jollof, name: 'Jollof Rice + Fish', price: '₦5,500', note: 'Paid ✓', cls: 'c2' },
-    { src: PHOTOS.slippers, name: 'Leather Palm Slippers', price: '₦18,000', note: 'Back from cart', cls: 'c3' },
-    { src: PHOTOS.egusi, name: 'Egusi + Assorted', price: '₦6,500', note: 'Regular reorder', cls: 'c4' },
-  ];
-  return (
-    <section className="opening" id="top" ref={ref}>
-      <div className="wrap op-in">
-        <h1>
-          {lines.map(([a, b], i) => (
-            <span className="ln" key={a}>
-              <motion.span initial={{ y: '105%' }} animate={{ y: 0 }} transition={{ duration: 0.9, delay: 0.1 + i * 0.12, ease }}>
-                {a}{b && <> <em>{b}</em></>}
-              </motion.span>
-            </span>
-          ))}
-        </h1>
-        <motion.div className="op-side" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.6, duration: 0.8 }}>
-          <p>Your customer asks “how much?” at 11pm. You don’t see it until morning, and they’ve bought from someone else.</p>
-          <p>Relay replies to your customers in seconds and takes the order for you.</p>
-          <p className="op-small">For any Nigerian business that sells products or services on WhatsApp.</p>
-          <div className="op-cta">
-            <a className="btn btn-lime" href={company.ctaHref}>Open my shop free</a>
-            <a className="link" href="#day">See a day of orders ↓</a>
-          </div>
-        </motion.div>
-        <div className="op-cards" aria-hidden>
-          {cards.map((c, i) => (
-            <motion.figure key={c.name} className={`pcard ${c.cls}`} style={{ y: narrow ? 0 : drift[i] }} initial={{ opacity: 0, scale: 0.9, rotate: 0 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.9, delay: 0.4 + i * 0.12, ease }}>
-              <img src={c.src} alt="" />
-              <figcaption><b>{c.name}</b><span>{c.price}</span></figcaption>
-              <i className="pnote">{c.note}</i>
-            </motion.figure>
-          ))}
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -209,111 +163,6 @@ function Phrasebook() {
   );
 }
 
-// ── Smart Reach: WhatsApp marketing that targets and sends itself ──
-const REACH: [string, string, string][] = [
-  ['Back in stock', 'For people who asked for it.', 'Good news Amaka! The Ankara top is back in your size 🎉'],
-  ['Left in cart', 'For people who stopped at checkout.', 'Your slippers are still in your cart. 2 pairs left.'],
-  ['Price drop', 'For people who looked but didn’t buy.', 'The linen shirt you liked is now ₦12,000.'],
-  ['After delivery', 'For yesterday’s buyers.', 'Hope you’re enjoying your top! Anything else you need?'],
-  ['Usual order', 'For regulars, when they usually order.', 'It’s about time for your usual egusi. Same again?'],
-  ['Your own campaign', 'Tell Relay the offer. It writes the message for you.', '“tell my regulars 10% off this weekend”'],
-];
-const REACH_RULES = ['Sent to the right customers only', 'One promo a week at most', 'Never at night', 'Easy to stop'];
-function Reach() {
-  return (
-    <section className="reach" id="reach">
-      <div className="wrap">
-        <Rise className="rh-top">
-          <h2>Smart Reach brings your buyers <em>back</em>.</h2>
-          <p>Smart Reach is your marketing tool inside Relay. It remembers what each customer wanted and sends your promo to the people most likely to buy. Turn a campaign on once and it runs for you.</p>
-        </Rise>
-        <Rise>
-          <ul className="rh-grid">
-            {REACH.map(([name, who, say]) => (
-              <li key={name}>
-                <b>{name}</b>
-                <span className="rh-who">{who}</span>
-                <span className="rh-say">{say}</span>
-              </li>
-            ))}
-          </ul>
-        </Rise>
-        <Rise className="rh-rules">
-          {REACH_RULES.map(r => <span key={r}>{r}</span>)}
-        </Rise>
-        <Rise><p className="rh-note">Most campaigns cost you nothing. When a message needs paying for, you see Meta’s price first and Relay adds nothing to it. Type <b>REACH</b> to turn campaigns on or off.</p></Rise>
-      </div>
-    </section>
-  );
-}
-
-// ── Status posts: Relay makes the picture and picks who to tag ──
-const TAGS: [string, string][] = [
-  ['Amaka', 'asked for size 12 on Tuesday'],
-  ['Ifeoma', 'bought two tops last month'],
-  ['Zainab', 'left it in the cart'],
-];
-function Status() {
-  return (
-    <section className="status" id="status">
-      <div className="wrap st-in">
-        <Rise className="st-copy">
-          <h2>Post a Status the right people <em>see</em>.</h2>
-          <p>Most people scroll past your Status. The customer who asked about that top last week never finds out it’s back.</p>
-          <p>Send <b>/status</b> and pick a product. Relay makes the picture and caption for you, then tells you who to tag. Only those customers get a notification.</p>
-          <p className="st-small">When you restock or drop a price, Relay offers to make one for you.</p>
-        </Rise>
-        <Rise className="st-show" delay={0.1}>
-          <figure className="st-post">
-            <img src={PHOTOS.ankaraTop} alt="" />
-            <figcaption><span className="st-badge">Back in stock</span><b>Ankara Off Shoulder Top</b><span>₦18,500 · sizes 8 to 16</span></figcaption>
-            <div className="st-shop"><img src={PHOTOS.tee} alt="" /><span>Tee’s Closet</span></div>
-          </figure>
-          <div className="st-tags">
-            <small>Tag these before you post</small>
-            {TAGS.map(([n, why], k) => (
-              <motion.div key={n} className="st-tag" initial={{ opacity: 0, x: 20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.5, delay: 0.3 + k * 0.15, ease }}>
-                <b>@{n}</b><span>{why}</span>
-              </motion.div>
-            ))}
-          </div>
-        </Rise>
-      </div>
-    </section>
-  );
-}
-
-// ── Shopper search: people text Relay what they want and your products show up ──
-function Found() {
-  return (
-    <section className="found" id="found">
-      <div className="wrap fd-in">
-        <Rise className="fd-copy">
-          <h2>New buyers find you on <em>Relay</em>.</h2>
-          <p>Your Status only reaches people who already have your number.</p>
-          <p>Shoppers can text Relay what they want, like “jollof in Yaba”. Your products show up with your photo and price, and shops close to them come first.</p>
-          <p>One tap opens your chat with their order already typed. Being listed is free.</p>
-          <p className="fd-small">Rather not be listed? Send <b>SEARCH OFF</b>.</p>
-        </Rise>
-        <Rise className="fd-chat" delay={0.1}>
-          <div className="fd-head"><img src="/logo.png" alt="" /><span>Relay</span></div>
-          <div className="fd-msg out">jollof in Yaba</div>
-          <div className="fd-msg in">Here’s jollof near Yaba 👇</div>
-          <figure className="fd-card">
-            <img src={PHOTOS.jollof} alt="" />
-            <figcaption><b>Jollof Rice + Fish</b><span>₦5,500</span><span className="fd-shop">Ada’s Kitchen · Yaba</span></figcaption>
-            <span className="fd-btn">Chat with seller</span>
-          </figure>
-          <motion.div className="fd-then" initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.6, delay: 0.5, ease }}>
-            <div className="fd-head"><img src={PHOTOS.ada} alt="" /><span>Ada’s Kitchen</span></div>
-            <div className="fd-msg out">Hi! I’d like the Jollof Rice + Fish (₦5,500). I found you on Relay.</div>
-          </motion.div>
-        </Rise>
-      </div>
-    </section>
-  );
-}
-
 function Payments() {
   return (
     <section className="pay">
@@ -372,6 +221,7 @@ function Setup() {
 
 const QA: [string, string][] = [
   ['I already reply my DMs. Why do I need Relay?', 'You can’t reply at 2am, or while you’re busy with another customer. Relay replies for you, so you stop losing those orders.'],
+  ['Do I need a website?', 'No. Your shop lives in your WhatsApp chat, so there’s no website to pay for and nothing new to learn.'],
   ['Do my customers need to download anything?', 'No. They chat with your number like they always do.'],
   ['Can I keep my number and my WhatsApp Business app?', 'Yes. You keep your number and keep using the app on your phone.'],
   ['How does Relay stop fake transfers?', 'Each order gets its own exact amount. Relay marks it paid only when that amount reaches your account.'],
@@ -440,6 +290,7 @@ export default function App() {
         <Reach />
         <Status />
         <Found />
+        <NoSite />
         <Phrasebook />
         <Cost />
         <Setup />
