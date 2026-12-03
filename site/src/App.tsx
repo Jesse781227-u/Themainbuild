@@ -247,6 +247,73 @@ function Reach() {
   );
 }
 
+// ── Status posts: Relay makes the picture and picks who to tag ──
+const TAGS: [string, string][] = [
+  ['Amaka', 'asked for size 12 on Tuesday'],
+  ['Ifeoma', 'bought two tops last month'],
+  ['Zainab', 'left it in the cart'],
+];
+function Status() {
+  return (
+    <section className="status" id="status">
+      <div className="wrap st-in">
+        <Rise className="st-copy">
+          <h2>Post a Status the right people <em>see</em>.</h2>
+          <p>Most people scroll past your Status. The customer who asked about that top last week never finds out it’s back.</p>
+          <p>Send <b>/status</b> and pick a product. Relay makes the picture and caption for you, then tells you who to tag. Only those customers get a notification.</p>
+          <p className="st-small">When you restock or drop a price, Relay offers to make one for you.</p>
+        </Rise>
+        <Rise className="st-show" delay={0.1}>
+          <figure className="st-post">
+            <img src={PHOTOS.ankaraTop} alt="" />
+            <figcaption><span className="st-badge">Back in stock</span><b>Ankara Off Shoulder Top</b><span>₦18,500 · sizes 8 to 16</span></figcaption>
+            <div className="st-shop"><img src={PHOTOS.tee} alt="" /><span>Tee’s Closet</span></div>
+          </figure>
+          <div className="st-tags">
+            <small>Tag these before you post</small>
+            {TAGS.map(([n, why], k) => (
+              <motion.div key={n} className="st-tag" initial={{ opacity: 0, x: 20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.5, delay: 0.3 + k * 0.15, ease }}>
+                <b>@{n}</b><span>{why}</span>
+              </motion.div>
+            ))}
+          </div>
+        </Rise>
+      </div>
+    </section>
+  );
+}
+
+// ── Shopper search: people text Relay what they want and your products show up ──
+function Found() {
+  return (
+    <section className="found" id="found">
+      <div className="wrap fd-in">
+        <Rise className="fd-copy">
+          <h2>New buyers find you on <em>Relay</em>.</h2>
+          <p>Your Status only reaches people who already have your number.</p>
+          <p>Shoppers can text Relay what they want, like “jollof in Yaba”. Your products show up with your photo and price, and shops close to them come first.</p>
+          <p>One tap opens your chat with their order already typed. Being listed is free.</p>
+          <p className="fd-small">Rather not be listed? Send <b>SEARCH OFF</b>.</p>
+        </Rise>
+        <Rise className="fd-chat" delay={0.1}>
+          <div className="fd-head"><img src="/logo.png" alt="" /><span>Relay</span></div>
+          <div className="fd-msg out">jollof in Yaba</div>
+          <div className="fd-msg in">Here’s jollof near Yaba 👇</div>
+          <figure className="fd-card">
+            <img src={PHOTOS.jollof} alt="" />
+            <figcaption><b>Jollof Rice + Fish</b><span>₦5,500</span><span className="fd-shop">Ada’s Kitchen · Yaba</span></figcaption>
+            <span className="fd-btn">Chat with seller</span>
+          </figure>
+          <motion.div className="fd-then" initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.6, delay: 0.5, ease }}>
+            <div className="fd-head"><img src={PHOTOS.ada} alt="" /><span>Ada’s Kitchen</span></div>
+            <div className="fd-msg out">Hi! I’d like the Jollof Rice + Fish (₦5,500). I found you on Relay.</div>
+          </motion.div>
+        </Rise>
+      </div>
+    </section>
+  );
+}
+
 function Payments() {
   return (
     <section className="pay">
@@ -371,6 +438,8 @@ export default function App() {
         <Day />
         <Payments />
         <Reach />
+        <Status />
+        <Found />
         <Phrasebook />
         <Cost />
         <Setup />
