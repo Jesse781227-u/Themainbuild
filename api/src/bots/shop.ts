@@ -29,6 +29,7 @@ import { checkout, customerFee, policyFor, recentOrders } from '../services/orde
 import { customerOrders, trackingCard, trackingDetail, type Tracked } from '../services/tracking';
 import { testOrder, testPaid } from './test-mode';
 import { paymentInstructions } from '../services/bachs';
+import { shopLink } from '../services/broadcasts';
 import type { ShopContext } from '../services/router';
 import type { LLMProvider, ToolChoice, ToolSpec } from '../services/ai';
 import { buttons, findProducts, list, notifyOwner, NO, readInput, transcribeVoice, YES, type BotDeps } from './common';
@@ -71,7 +72,7 @@ export async function handleShop(ctx: ShopContext, deps: BotDeps) {
   const { db, cfg, businessId, conversationId } = ctx;
   const [conv, business, customer] = (await db.getAll([db.doc(C.conversations, conversationId), db.doc(C.businesses, businessId), db.doc(C.customers, conversationId)])) as [ShopConversation | null, Business | null, Customer | null];
   if (!conv || !business || business.status === 'deleted') return;
-  const sender = ctx.test ? { adminBot: true as const } : { businessId };
+  const sender = ctx.test ? { adminBot: true as const } : ctx.relay ? { shopperBot: true as const } : { businessId };
   // Marketing opt-out is honoured even while the owner has taken over the chat.
   // A tap arrives as a choice, not text, so the button is checked by its id.
   const firstInput = readInput(ctx.event);
@@ -86,14 +87,16 @@ export async function handleShop(ctx: ShopContext, deps: BotDeps) {
   // Replying soon after an update counts for it (Smart Reach results).
   const c0 = customer as (Customer & { lastMarketingAt?: string | null }) | null;
   if (!ctx.test && c0?.lastMarketingAt && Date.now() - new Date(c0.lastMarketingAt).getTime() < 48 * 3_600_000) await recordSignal(db, { businessId, customerId: conversationId, type: 'replied' }).catch(() => undefined);
-  const ownerHandling = conv.mode === 'owner'; // the owner is handling this chat until they hand back
+  // The owner is handling this chat (in their own app) until they hand back. In the Relay chat they
+  // can't reply, so the assistant carries on there.
+  const ownerHandling = conv.mode === 'owner' && !ctx.relay;
 
   const to = ctx.event.from;
-  if (!ctx.test && !ownerHandling && ctx.event.source === 'whatsapp') await showTyping(db, cfg, deps.transport, sender, to, ctx.event.messageId);
+  if (!ctx.test && !ctx.relay && !ownerHandling && ctx.event.source === 'whatsapp') await showTyping(db, cfg, deps.transport, sender, to, ctx.event.messageId);
   const state: ShopState = conv.shop ?? { step: 'browse' };
   const setState = (s: ShopState | null) => db.set(db.doc(C.conversations, conversationId), { shop: s }, { merge: true });
   const reply = async (content: OutboundContent | string, next?: ShopState) => {
-    const c: OutboundContent = testFooter(typeof content === 'string' ? { type: 'text', text: content } : content, !!ctx.test);
+    const c: OutboundContent = withFooter(typeof content === 'string' ? { type: 'text', text: content } : content, ctx.test ? TEST_FOOTER : ctx.relay ? relayFooter(business) : null);
     await send(db, cfg, deps.transport, { from: sender, conversationId, to, content: shopWords(c, business) });
     const options = optionIds(c);
     if (next || options.length) await setState({ ...(next ?? state), suggested: next?.suggested ?? state.suggested, greetedAt: state.greetedAt ?? null, pidgin: state.pidgin ?? false, options });
@@ -118,7 +121,7 @@ export async function handleShop(ctx: ShopContext, deps: BotDeps) {
   const input = readInput(ctx.event);
   let text = input.text;
   if (input.audioId) {
-    const token = ctx.event.source === 'whatsapp' ? await resolveSender(db, cfg, { businessId }).then(s => s.accessToken).catch(() => null) : null;
+    const token = ctx.event.source === 'whatsapp' ? await resolveSender(db, cfg, sender).then(s => s.accessToken).catch(() => null) : null;
     const reactTo = (emoji: string) => react(db, cfg, deps.transport, { from: sender, conversationId, to, messageId: ctx.event.messageId, emoji });
     const heard = token ? await slowJob(() => transcribeVoice(cfg, deps, token, input.audioId!), { react: reactTo, ok: r => !!r }) : null;
     if (!heard) return reply("Sorry, I couldn't play that voice note. Please type your message.");
@@ -356,11 +359,13 @@ async function welcomeOnly(ctx: ShopContext, run: Run, business: Business, custo
 
 // While the owner tries their own shop: every message says how to get back.
 export const TEST_FOOTER = '🧪 Test mode · type EXIT to go back';
-function testFooter(c: OutboundContent, test: boolean): OutboundContent {
-  if (!test) return c;
-  if (c.type === 'text') return { ...c, text: `${c.text}\n\n${TEST_FOOTER}` };
+// Buying inside the Relay chat: every message says which shop this is and how to look elsewhere.
+export const relayFooter = (b: Pick<Business, 'name'>) => `🛍️ ${b.name} · send SEARCH to look at other shops`;
+function withFooter(c: OutboundContent, footer: string | null): OutboundContent {
+  if (!footer) return c;
+  if (c.type === 'text') return { ...c, text: `${c.text}\n\n${footer}` };
   const ia = (c as { interactive?: { body?: { text?: string } } }).interactive;
-  if (c.type === 'interactive' && ia?.body?.text !== undefined) return { ...c, interactive: { ...ia, body: { text: `${ia.body.text.slice(0, 1024 - TEST_FOOTER.length - 2)}\n\n${TEST_FOOTER}` } } } as OutboundContent;
+  if (c.type === 'interactive' && ia?.body?.text !== undefined) return { ...c, interactive: { ...ia, body: { text: `${ia.body.text.slice(0, 1024 - footer.length - 2)}\n\n${footer}` } } } as OutboundContent;
   return c;
 }
 
@@ -535,7 +540,7 @@ async function shopAgent(ctx: ShopContext, run: Run, business: Business, custome
   const cartNow = await cart();
   const r = await runAgent({ llm: run.deps.llm, system: shopSystem(helpers), context: shopContext(helpers, cartNow), memory, message: text, tools: shopTools(helpers), c: null, maxSteps: cfg.AGENT_MAX_STEPS, timeoutMs: cfg.AGENT_TIMEOUT_MS });
   await recordAgentTurn(db, cfg, business, 'shop', r).catch(() => undefined);
-  const botNumber = await resolveSender(db, cfg, ctx.test ? { adminBot: true } : { businessId: business.id }).then(s => s.phoneNumberId).catch(() => '');
+  const botNumber = await resolveSender(db, cfg, ctx.test ? { adminBot: true } : ctx.relay ? { shopperBot: true } : { businessId: business.id }).then(s => s.phoneNumberId).catch(() => '');
   await debugNote(db, cfg, { phone: ctx.event.from, botNumber, r }).catch(() => undefined);
   if (isFail(r)) {
     // A tool already did its part (checkout started, products found): carry on from it, never start over.
@@ -901,6 +906,11 @@ async function orderStatus(db: Firestore, customerId: string, reply: Reply, busi
 const TRACK_QUESTION = /\b(rider|dispatch rider|delivery (man|guy|person)|where (is|be|dey) (the |my )?(rider|food|package|parcel|delivery|order)|when (will|e go|go) (it|e|my order|my food|the rider)? ?(reach|arrive|come)|e don (reach|comot|leave)|has (it|my order|my food) left|how far (with )?my order)\b/;
 
 async function handOver(ctx: ShopContext, deps: BotDeps, business: Business, customer: Customer | null, reply: Reply, request?: string) {
+  // In the Relay chat the owner can't reply: the shopper gets the shop's own chat instead.
+  if (ctx.relay) {
+    const url = shopLink(business.whatsappDisplayNumber, request ? `Hi! About my order: ${request.slice(0, 200)}` : 'Hi! I found you on Relay.');
+    if (url) return reply({ type: 'interactive', interactive: { type: 'cta_url', body: { text: request ? `I can't change an order here. ${business.name} can, in their own chat 👇` : `You can talk to ${business.name} in their own chat 👇` }, action: { name: 'cta_url', parameters: { display_text: 'Chat with seller', url } } } });
+  }
   if (ctx.test) return reply(`🧪 In your real shop, this tells the customer you'll reply, alerts you here, and the assistant goes quiet in that chat until you send HANDBACK. (Test mode: nothing was sent.)`);
   const at = new Date().toISOString();
   await ctx.db.set(ctx.db.doc(C.conversations, ctx.conversationId), { mode: 'owner', takeoverAt: at, takeoverReason: 'customer_request', handoverAt: at, handoverAckAt: at, handoverReminders: 0, handoverRequest: (request ?? ctx.event.text ?? '').slice(0, 300) || null }, { merge: true });

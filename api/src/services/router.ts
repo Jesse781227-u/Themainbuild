@@ -15,7 +15,9 @@ import { shopperBotNumber } from './channel';
 export interface AdminContext { db: Firestore; cfg: Config; event: InboundEvent; ownerPhone: string; businessId: string | null; conversationId: string }
 // test: the owner trying their own shop from the Admin Bot chat (TEST). Replies come from the Admin
 // Bot, payments are pretend and no real orders, stock holds or owner alerts are made.
-export interface ShopContext { db: Firestore; cfg: Config; event: InboundEvent; businessId: string; conversationId: string; test?: boolean }
+// relay: the shopper is buying from this shop inside the Relay chat (the shoppers' number, bots/shopper.ts):
+// the shop's own assistant answers, but from Relay's number.
+export interface ShopContext { db: Firestore; cfg: Config; event: InboundEvent; businessId: string; conversationId: string; test?: boolean; relay?: boolean }
 export interface ShopperContext { db: Firestore; cfg: Config; event: InboundEvent; phone: string; conversationId: string }
 export interface Handlers {
   admin(ctx: AdminContext): Promise<void>;

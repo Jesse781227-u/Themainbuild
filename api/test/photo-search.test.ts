@@ -57,10 +57,10 @@ const shopper = (llm: LLMProvider | null = fakeAI()) => {
   const bot = new Bot(llm, fakeFetch);
   return { from, bot, say: (text: string) => bot.send('shop', { from, to: SHOPPER_PNID, text, name: '' }), photo: (id: string, caption?: string) => bot.send('shop', { from, to: SHOPPER_PNID, name: '', image: { id, caption } }) };
 };
-type Card = { body: { text: string }; action: { parameters: { display_text: string; url: string } } };
+type Card = { body: { text: string }; action: { buttons: { quick_reply: { id: string; title: string } }[] } };
 const cardsOf = (m: { content: unknown }) => ((m.content as { interactive?: { action?: { cards?: Card[] } } }).interactive?.action?.cards ?? []);
 
-test('photo search: "who sells this in Surulere?" → same dress, other colours, look-alikes, each opening the seller', async () => {
+test('photo search: "who sells this in Surulere?" → same dress, other colours, look-alikes, each with Buy', async () => {
   const ai = fakeAI();
   const s = shopper(ai);
   const r = await s.photo('photo-dress', 'who sells this in Surulere?');
@@ -70,8 +70,8 @@ test('photo search: "who sells this in Surulere?" → same dress, other colours,
   assert.deepEqual(cards.map(c => c.body.text.split('\n')[0]), ['_Same dress_', '_Other colour_', '_Other colour_', '_Looks like it_']);
   assert.match(cards[0].body.text, /\*Cowrie Print Maxi Dress\*\n₦24,000\nKemi Fabrics · Surulere/);
   assert.match(cards[3].body.text, /Smocked Ankara Gown/);
-  assert.ok(cards.every(c => c.action.parameters.display_text === 'Chat with seller'));
-  assert.match(decodeURIComponent(cards[0].action.parameters.url), /I'd like the Cowrie Print Maxi Dress \(₦24,000\)\. I found you on Relay\./);
+  assert.ok(cards.every(c => c.action.buttons[0].quick_reply.title === 'Buy'));
+  assert.match(cards[0].action.buttons[0].quick_reply.id, /^rbuy:p-kemi:/);
   // Only dresses with their own photo were compared: no head wrap, no jollof, no photo-less lace dress.
   assert.deepEqual(ai.compared[0].sort(), ['blue', 'green', 'mustard', 'pink', 'red', 'shift']);
   // 2 per shop: one of Tee's three colours is left out.

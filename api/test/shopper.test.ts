@@ -36,7 +36,7 @@ before(async () => {
 
 let n = 0;
 const shopper = () => { const from = `23481500000${String(++n).padStart(2, '0')}`; const bot = new Bot(); return { from, say: (text: string) => bot.send('shop', { from, to: SHOPPER_PNID, text, name: '' }) }; };
-type Card = { body: { text: string }; action: { parameters: { display_text: string; url: string } } };
+type Card = { body: { text: string }; action: { buttons: { quick_reply: { id: string; title: string } }[] } };
 const cardsOf = (m: { content: unknown }) => ((m.content as { interactive?: { type: string; action?: { cards?: Card[] } } }).interactive?.action?.cards ?? []);
 
 test('shopper: places and "X in <area>"', () => {
@@ -64,11 +64,8 @@ test('shopper: first message asks the area once, then shows every live shop with
   assert.ok(shopsShown.some(x => x.startsWith('Lekki Kitchen')) && shopsShown.some(x => x.startsWith('Abuja Bowls')));
   assert.ok(!shopsShown.some(x => /Hidden|No Number|Not Live/.test(x)), 'opted-out, unconnected and not-live shops are left out');
   assert.ok(!cards.some(c => /Fried Rice|Spaghetti/.test(c.body.text)), 'only items with every word; sold out left out');
-  // Each card opens that seller's chat with the message ready.
-  const first = cards[0].action.parameters;
-  assert.equal(first.display_text, 'Chat with seller');
-  assert.match(first.url, /^https:\/\/wa\.me\/2348010\d+0000\?text=/);
-  assert.match(decodeURIComponent(first.url.split('text=')[1]), /^Hi! I'd like the .*Jollof Rice.* \(₦[\d,]+\)\. I found you on Relay\.$/);
+  // Each card's button buys it right here (tests/relay-buy.test.ts).
+  assert.ok(cards.every(c => c.action.buttons.length === 1 && c.action.buttons[0].quick_reply.title === 'Buy' && c.action.buttons[0].quick_reply.id.startsWith('rbuy:')));
   assert.deepEqual((await doc('shoppers', `+${s.from}`)).area, 'Yaba', 'the area is remembered');
   // Next time: no area question.
   const again = await s.say('jollof');
@@ -90,12 +87,14 @@ test('shopper: "hi", a new area, an area in the message, nothing found', async (
   assert.match((await s.say('change area'))[0].text, /^Which area are you in\?/);
 });
 
-test('shopper: one match is a single card with the seller link', async () => {
+test('shopper: one match is a single card with Buy', async () => {
   const s = shopper();
   await s.say('Lekki');
   const r = await s.say('smoky jollof');
-  assert.equal((r[0].content as unknown as { interactive: { type: string } }).interactive.type, 'cta_url');
-  assert.match(r[0].text, /Smoky Jollof Rice[\s\S]*Lekki Kitchen · Lekki[\s\S]*Chat with seller: https:\/\/wa\.me\//);
+  assert.equal((r[0].content as unknown as { interactive: { type: string } }).interactive.type, 'button');
+  assert.match(r[0].text, /Smoky Jollof Rice[\s\S]*Lekki Kitchen · Lekki/);
+  assert.equal(r[0].options.length, 1);
+  assert.match(r[0].options[0], /^rbuy:s-lekki:/);
 });
 
 test('shopper: ranking caps each shop and keeps the best-covered tier', () => {

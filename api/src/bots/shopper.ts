@@ -12,7 +12,7 @@
 import { C } from '../db';
 import { formatKobo } from '../lib/money';
 import { log } from '../lib/logger';
-import { linkCarousel, clip, fitTitle } from '../services/carousel';
+import { carousel, clip } from '../services/carousel';
 import { send, type OutboundContent } from '../services/channel';
 import { shopLink } from '../services/broadcasts';
 import { knownArea, knownCity, parseLocation, tidyPlace } from '../services/location';
@@ -21,12 +21,17 @@ import { searchShops, type Hit, type Where } from '../services/shop-search';
 import { showTyping } from '../services/presence';
 import { imageFor } from './product-cards';
 import { queryWords } from './shop';
-import { fetchMedia, readInput, transcribeVoice, type BotDeps } from './common';
+import { buttons, fetchMedia, readInput, transcribeVoice, type BotDeps } from './common';
+import { handleShop } from './shop';
+import { customerConversationId, recordCustomerInbound } from '../services/conversations';
+import type { Business } from '../domain/business';
+import type { Product } from '../domain/commerce';
+import { searchable } from '../services/shop-search';
 import { searchByPhoto, type Image, type PhotoHit } from '../services/photo-search';
 import type { Config } from '../config';
 import type { ItemLook } from '../services/ai';
 
-export interface Shopper { phone: string; area: string | null; city: string | null; awaiting?: 'area' | null; pending?: string | null; pendingPhoto?: { id: string; note: string } | null; lastQuery?: string | null; updatedAt: string }
+export interface Shopper { phone: string; area: string | null; city: string | null; awaiting?: 'area' | null; pending?: string | null; pendingPhoto?: { id: string; note: string } | null; shop?: { id: string; at: string } | null; lastQuery?: string | null; updatedAt: string }
 
 const GREETING = /^(hi+|hello+|hey+|hiya|helo|good (morning|afternoon|evening|day)|how far|how you dey|hi there|hello there|morning|evening|afternoon)(\s+relay)?[\s!.,🙂👋😊]*$/i;
 const CHANGE_AREA = /^(change|new|update|set|my)\s+(area|location)$|^(area|location)$/i;
@@ -52,27 +57,37 @@ export function splitPlace(text: string): { query: string; place: Where | null }
   return place ? { query: m![1], place } : { query: text, place: null };
 }
 
-// The message the shopper sends the seller when they tap a card.
-export const sellerMessage = (h: Hit) => `Hi! I'd like the ${h.product.name} (${formatKobo(h.product.priceKobo)}). I found you on Relay.`;
 
 const placeName = (w: Where) => w.area ?? w.city ?? '';
 
-// Swipe cards (or one card) whose button opens the seller's chat. tag: a first line, e.g. "Same dress".
+// Swipe cards (or one card) with a Buy button: the shopper orders right here in the Relay chat
+// (asked 4 Dec 2026). After Buy, a "Chat with seller" link follows for anyone who'd rather talk to
+// the shop. tag: a first line, e.g. "Same dress".
+export const buyId = (h: Hit) => `rbuy:${h.business.id}:${h.product.id}`;
 function linkCards(cfg: { API_BASE_URL: string }, intro: string, hits: Hit[], tag: (h: Hit) => string | null = () => null): OutboundContent {
   const card = (h: Hit) => {
     const t = tag(h);
     return {
       imageUrl: imageFor(cfg, h.product),
       body: `${t ? `_${t}_\n` : ''}*${h.product.name}*\n${formatKobo(h.product.priceKobo)}\n${h.business.name}${h.business.area ? ` · ${h.business.area}` : ''}`,
-      url: shopLink(h.business.whatsappDisplayNumber, sellerMessage(h))!,
     };
   };
   if (hits.length === 1) {
     const c = card(hits[0]);
-    return { type: 'interactive', interactive: { type: 'cta_url', header: { type: 'image', image: { link: c.imageUrl } }, body: { text: `${intro}\n\n${c.body}` }, action: { name: 'cta_url', parameters: { display_text: fitTitle('Chat with seller', 20), url: c.url } } } };
+    const one = buttons(`${intro}\n\n${c.body}`, [[buyId(hits[0]), 'Buy']]);
+    return { ...one, interactive: { ...one.interactive, header: { type: 'image', image: { link: c.imageUrl } } } } as OutboundContent;
   }
-  return linkCarousel(`${intro}\nTap a card to chat with the seller.`, hits.map(h => ({ ...card(h), button: 'Chat with seller' })));
+  return carousel(`${intro}\nTap *Buy* to order right here.`, hits.map(h => ({ ...card(h), buttons: [[buyId(h), 'Buy']] as [string, string][] })));
 }
+
+// After Buy: the shop's own chat, for questions.
+export const sellerLinkMessage = (b: Pick<Business, 'name' | 'whatsappDisplayNumber'>, productName: string): OutboundContent | null => {
+  const url = shopLink(b.whatsappDisplayNumber, `Hi! I'm asking about the ${productName}. I found you on Relay.`);
+  return url ? { type: 'interactive', interactive: { type: 'cta_url', body: { text: `Questions for ${b.name}? Ask them in their own chat.` }, action: { name: 'cta_url', parameters: { display_text: 'Chat with seller', url } } } } : null;
+};
+// How long a shopper stays "in" a shop after their last message there.
+export const SHOP_HOURS = 12;
+const LEAVE_SHOP = /^(search|new search|search again|find something else|other shops?|back to search|back|exit|leave)$/i;
 
 export function resultsMessage(cfg: { API_BASE_URL: string }, query: string, hits: Hit[], where: Where): OutboundContent {
   const what = clip(queryWords(query).join(' ') || query, 40);
@@ -123,6 +138,28 @@ export async function handleShopper(ctx: ShopperContext, deps: BotDeps) {
   const save = async (patch: Partial<Shopper>) => { Object.assign(me, patch); await db.set(ref, { ...me, updatedAt: new Date().toISOString() }, { merge: true }); };
 
   const input = readInput(ctx.event);
+
+  // ── Buying from a shop inside this chat ──
+  // Buy on a card: that shop's assistant takes over here (cart, sizes, delivery, payment), from Relay's
+  // number. Everything they send goes to it until they send SEARCH, a photo, or come back 12h later.
+  const tapped = input.choiceId?.startsWith('rbuy:') ? input.choiceId.split(':') : null;
+  if (tapped) {
+    const [, businessId, productId] = tapped;
+    const [business, product] = (await db.getAll([db.doc(C.businesses, businessId), db.doc(C.products, productId)])) as [Business | null, Product | null];
+    if (!business || !searchable(business) || !product || product.businessId !== businessId) return reply("Sorry, that item isn't available any more. Send me what you're looking for and I'll find others.");
+    await save({ shop: { id: businessId, at: new Date().toISOString() } });
+    await toShop(businessId, `buy:${productId}`, true);
+    const link = sellerLinkMessage(business, product.name);
+    if (link) await reply(link);
+    return;
+  }
+  const inShop = me.shop && Date.now() - new Date(me.shop.at).getTime() < SHOP_HOURS * 3_600_000 ? me.shop : null;
+  if (inShop) {
+    if (input.choiceId === 'rsearch' || LEAVE_SHOP.test(input.text.trim())) { await save({ shop: null }); return reply(WHAT_ASK); }
+    if (!input.imageId) { await save({ shop: { id: inShop.id, at: new Date().toISOString() } }); return toShop(inShop.id); }
+    await save({ shop: null }); // a photo: a new search
+  }
+
   let text = input.text;
   if (input.audioId) {
     const token = cfg.SHOPPER_BOT_ACCESS_TOKEN ?? cfg.ADMIN_BOT_ACCESS_TOKEN;
@@ -191,6 +228,20 @@ export async function handleShopper(ctx: ShopperContext, deps: BotDeps) {
     log('info', 'shopper_search', { words: queryWords(query).length, results: hits.length, shops: new Set(hits.map(h => h.business.id)).size });
     if (!hits.length) return reply(`No shop on Relay has "${clip(query, 40)}" yet 😕 Try another word.`);
     return reply(resultsMessage(cfg, query, hits, where));
+  }
+
+  // The shop's own assistant, answering in this chat. choice: a tap to act on (Buy on a card).
+  async function toShop(businessId: string, choice?: string, entering = false) {
+    const conversationId = customerConversationId(businessId, 'whatsapp', ctx.phone);
+    await recordCustomerInbound(db, { businessId, channel: 'whatsapp', customerKey: ctx.phone, phone: ctx.phone, name: ctx.event.contactName, at: ctx.event.sentAt, text: choice ? null : ctx.event.text, messageId: ctx.event.messageId, relay: true });
+    // They came from Relay's cards, so the shop's welcome isn't needed.
+    if (entering) {
+      const conv = await db.get(db.doc(C.conversations, conversationId));
+      const shop = (conv?.shop ?? {}) as Record<string, unknown>;
+      await db.set(db.doc(C.conversations, conversationId), { shop: { step: 'browse', ...shop, greetedAt: new Date().toISOString() } }, { merge: true });
+    }
+    const event = choice ? { ...ctx.event, text: null, message: { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: choice, title: 'Buy' } } } } : ctx.event;
+    await handleShop({ db, cfg, event, businessId, conversationId, relay: true }, deps);
   }
 
   async function photoSearch(p: { id: string; note: string }) {

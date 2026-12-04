@@ -184,7 +184,9 @@ export async function send(db: Firestore, cfg: Config, transport: Transport, arg
   from: From; conversationId: string; to: string; content: OutboundContent; now?: Date;
 }) {
   const conversation = await db.get(db.doc(C.conversations, args.conversationId));
-  if (args.content.type !== 'template' && !windowOpen(conversation?.lastInboundAt as string | null, args.now)) throw new WindowClosedError();
+  // From Relay's shoppers' number to a shop's customer: that chat's own window (relayInboundAt).
+  const lastIn = ('shopperBot' in args.from ? conversation?.relayInboundAt ?? conversation?.lastInboundAt : conversation?.lastInboundAt) as string | null;
+  if (args.content.type !== 'template' && !windowOpen(lastIn, args.now)) throw new WindowClosedError();
   if (conversation?.channel === 'instagram' && 'businessId' in args.from) {
     const sender = await resolveInstagramSender(db, cfg, args.from.businessId);
     const result = await transport.sendInstagram(sender, args.to, toText(args.content));

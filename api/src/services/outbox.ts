@@ -15,6 +15,7 @@ import { buttons } from '../bots/common';
 const withHeader = (c: ReturnType<typeof buttons>, doc: { link: string; filename: string } | null): OutboundContent => (doc ? { ...c, interactive: { ...c.interactive, header: { type: 'document', document: doc } } } as OutboundContent : c);
 
 const LEASE_MS = 2 * 60_000;
+const MARKETING = new Set(['reach', 'broadcast']);
 export const MAX_SEND_ATTEMPTS = 5;
 
 export type OutboxResult = 'sent' | 'already_done' | 'busy' | 'blocked_window' | 'retry' | 'failed';
@@ -30,7 +31,10 @@ export async function processOutbox(db: Firestore, cfg: Config, transport: Trans
   if (typeof claimed === 'string') return claimed;
 
   try {
-    const from = claimed.audience === 'owner' ? { adminBot: true as const } : { businessId: claimed.businessId };
+    // A customer who last talked to this shop inside the Relay chat gets order news there (receipt,
+    // ready, out for delivery). Marketing always comes from the shop's own number.
+    const viaRelay = claimed.audience === 'customer' && !MARKETING.has(claimed.kind) && ((await db.get(db.doc(C.conversations, claimed.conversationId)))?.via === 'relay');
+    const from = claimed.audience === 'owner' ? { adminBot: true as const } : viaRelay ? { shopperBot: true as const } : { businessId: claimed.businessId };
     const base = { from, conversationId: claimed.conversationId, to: claimed.to, now };
     let messageId: string;
     let viaTemplate = false;
@@ -53,7 +57,8 @@ export async function processOutbox(db: Firestore, cfg: Config, transport: Trans
         : { type: 'text', text: claimed.text };
       ({ messageId } = await send(db, cfg, transport, { ...base, content }));
     } catch (e) {
-      if (!(e instanceof WindowClosedError) || !claimed.template || claimed.channel !== 'whatsapp') throw e;
+      // Relay's number has no approved templates of the shop's: outside the window it waits.
+      if (!(e instanceof WindowClosedError) || !claimed.template || claimed.channel !== 'whatsapp' || viaRelay) throw e;
       // Outside the window: the approved template (Y11) carries the same information.
       const t = claimed.template;
       const name = { daily_summary: cfg.DAILY_SUMMARY_TEMPLATE, broadcast: cfg.BROADCAST_TEMPLATE, receipt: cfg.RECEIPT_TEMPLATE }[t.key];
