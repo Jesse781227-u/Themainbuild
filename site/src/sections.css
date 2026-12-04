@@ -152,7 +152,8 @@
 @media (max-width: 960px) { .fd-in { grid-template-columns: minmax(0, 1fr); gap: 36px; } .fd-phone { width: min(290px, 80vw); justify-self: center; } }
 @media (max-width: 600px) { .found { padding: 72px 0; } }
 .sp { position: absolute; inset: 0; overflow: hidden; background: #000; }
-.sp-seller { z-index: 5; box-shadow: -10px 0 30px rgba(0,0,0,.15); }
+.sp-foot { display: block; margin-top: 5px; font-size: 12px; color: #667781; }
+.sp .stack > * { flex-shrink: 0; }
 .bubble.pic { width: 62%; max-width: 62%; }
 .bubble.pic .art { height: 220px; background: #fff; }
 .bubble.pic .art img { object-fit: contain; }

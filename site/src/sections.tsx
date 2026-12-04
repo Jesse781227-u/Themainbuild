@@ -232,7 +232,7 @@ export function Status() {
   );
 }
 
-// ── Shopper search: a photo of a dress, matches from different sellers, then the seller's chat ──
+// ── Shopper search: a photo of a dress, matches from different sellers, then Buy and pay in the same chat ──
 const HITS = [
   { img: P('dress-cowrie-red'), tag: 'Same dress', name: 'Cowrie Print Maxi Dress', price: '₦24,000', shop: 'Kemi Fabrics', area: 'Surulere' },
   { img: P('dress-cowrie-blue'), tag: 'Other colour', name: 'Cowrie Print Maxi, blue', price: '₦23,500', shop: 'Tee’s Closet', area: 'Surulere' },
@@ -241,15 +241,15 @@ const HITS = [
   { img: P('dress-orange-sleeve'), tag: 'Looks like it', name: 'Organza Sleeve Ankara Dress', price: '₦27,000', shop: 'House of Zee', area: 'Ojuelegba' },
 ];
 const PICK = 1;
+const ShopFoot = () => <span className="sp-foot">🛍️ Tee’s Closet · send SEARCH to look at other shops</span>;
 function ShopperPhone() {
-  const { ref, step } = useScene([500, 1700, 3000, 3900, 5400, 6500, 7400, 8600, 9800], 4500);
-  const seller = step >= 7;
+  const { ref, step } = useScene([500, 1700, 3000, 3900, 5400, 6500, 7200, 7900, 8800, 10300, 11000, 11800, 13600, 14300], 4500);
   const slide = step >= 5 ? -(PICK * 76) : 0;
   return (
     <div className="sp" ref={ref}>
-      <motion.div className="wa wa-android" animate={{ x: seller ? '-25%' : 0 }} transition={{ duration: 0.45, ease }}>
+      <div className="wa wa-android">
         <StatusBar device="android" time="14:05" />
-        <Header s={{ device: 'android', title: 'Relay', subtitle: 'Find anything near you', avatar: <img src="/logo.png" alt="" /> }} typing={step === 2} />
+        <Header s={{ device: 'android', title: 'Relay', subtitle: 'Find anything near you', avatar: <img src="/logo.png" alt="" /> }} typing={step === 2 || step === 8 || step === 11 || step === 13} />
         <div className="body">
           <div className="wallpaper" />
           <div className="stack">
@@ -260,7 +260,7 @@ function ShopperPhone() {
               </motion.div>
             )}
             {step === 2 && <Typing />}
-            {step >= 3 && <Row side="in" gap time="14:05">Found 5 near Surulere 👇 The same dress, other colours and some that look like it.</Row>}
+            {step >= 3 && <Row side="in" gap time="14:05">Found 5 near Surulere 👇 The same dress, other colours and some that look like it. Tap <b>Buy</b> to order right here.</Row>}
             {step >= 4 && (
               <motion.div className="row in carousel" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease }}>
                 <motion.div className="sp-track" animate={{ x: `${slide}%` }} transition={{ duration: 0.8, ease }}>
@@ -268,36 +268,26 @@ function ShopperPhone() {
                     <div key={h.img} className={`sp-card${k === PICK && step >= 6 ? ' picked' : ''}`}>
                       <div className="sp-img"><img src={h.img} alt="" /><span className={`sp-tag${h.tag === 'Same dress' ? ' same' : ''}`}>{h.tag}</span></div>
                       <div className="sp-txt"><b>{h.name}</b><span className="sp-price">{h.price}</span><span>{h.shop} · {h.area}</span></div>
-                      <span className="sp-btn"><LinkIcon /> Chat with seller{k === PICK && step >= 6 && <motion.i className="tap" initial={{ scale: 0, opacity: 0.5 }} animate={{ scale: 3, opacity: 0 }} transition={{ duration: 0.7 }} />}</span>
+                      <span className="sp-btn"><ReplyIcon /> Buy{k === PICK && step >= 6 && <motion.i className="tap" initial={{ scale: 0, opacity: 0.5 }} animate={{ scale: 3, opacity: 0 }} transition={{ duration: 0.7 }} />}</span>
                     </div>
                   ))}
                 </motion.div>
               </motion.div>
             )}
+            {step >= 7 && <Row side="out" gap time="14:06">Buy</Row>}
+            {step === 8 && <Typing />}
+            {step >= 9 && <Row side="in" gap time="14:06">Cowrie Print Maxi, blue · ₦23,500. Which size? 👗<ShopFoot /></Row>}
+            {step >= 9 && <Buttons items={['Size 10', 'Size 12', 'Size 14']} />}
+            {step >= 10 && <Row side="out" gap time="14:06">Size 12</Row>}
+            {step === 11 && <Typing />}
+            {step >= 12 && <Row side="in" gap time="14:06">Added to your cart 🛒<br />Delivery to Surulere: ₦1,500<br />Total: <b>₦25,000</b><ShopFoot /></Row>}
+            {step >= 12 && <Buttons items={['Pay ₦25,000']} icon="link" />}
+            {step === 13 && <Typing />}
+            {step >= 14 && <Row side="in" gap time="14:07">Paid ✓ ₦25,000. Tee’s Closet has your order 🎉 Your receipt is below, and I’ll tell you when it’s on the way.<ShopFoot /></Row>}
           </div>
         </div>
         <Composer device="android" />
-      </motion.div>
-      <AnimatePresence>
-        {seller && (
-          <motion.div key="seller" className="wa wa-android sp-seller" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ duration: 0.45, ease }}>
-            <StatusBar device="android" time="14:06" />
-            <Header s={{ device: 'android', title: 'Tee’s Closet', subtitle: 'Business account', avatar: <img src={PHOTOS.tee} alt="" /> }} typing={step === 8} />
-            <div className="body">
-              <div className="wallpaper" />
-              <div className="stack">
-                <div className="chip">Today</div>
-                <div className="chip notice">🔒 This business uses a secure service from Meta to manage this chat. Tap to learn more.</div>
-                {step >= 7 && <Row side="out" gap time="14:06">Hi! I’d like the Cowrie Print Maxi, blue (₦23,500). I found you on Relay.</Row>}
-                {step === 8 && <Typing />}
-                {step >= 9 && <Row side="in" gap time="14:06">Hi! 😊 The blue one is in stock in sizes 8 to 16. Which size do you wear?</Row>}
-                {step >= 9 && <Buttons items={['Size 10', 'Size 12', 'Size 14']} />}
-              </div>
-            </div>
-            <Composer device="android" />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </div>
     </div>
   );
 }
@@ -309,10 +299,10 @@ export function Found() {
           <h2>New buyers find you on <em>Relay</em>.</h2>
           <p>Your Status only reaches people who already have your number.</p>
           <p>Shoppers send Relay a photo of what they want and say where they are. Relay shows them the same item, other colours and look-alikes from shops nearby, with prices.</p>
-          <p>They swipe, pick yours, and land in your chat with the order already typed. Being listed is free.</p>
+          <p>They swipe, tap Buy on yours and pay right there in the chat. The order comes to you like any other. Being listed is free.</p>
           <p className="fd-small">Rather not be listed? Send <b>SEARCH OFF</b>.</p>
         </div>
-        <div className="fd-phone"><Phone device="android" maxWidth={300} label="A shopper sends Relay a photo of a dress and lands in the seller's chat"><ShopperPhone /></Phone></div>
+        <div className="fd-phone"><Phone device="android" maxWidth={300} label="A shopper sends Relay a photo of a dress, taps Buy and pays in the same chat"><ShopperPhone /></Phone></div>
       </div>
     </section>
   );
