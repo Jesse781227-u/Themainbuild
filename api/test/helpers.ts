@@ -121,10 +121,11 @@ export class FakeTransport implements Transport {
 // through the route, the queue and the handlers; replies are captured instead of sent.
 export class Bot {
   transport = new FakeTransport();
-  constructor(public llm: LLMProvider | null = null) {}
-  async send(kind: 'admin' | 'shop' | 'echo' | 'instagram', o: { from: string; to?: string; text?: string; choice?: string; name?: string }) {
+  // fetch: stands in for the network (Meta media downloads, product photos) when a test needs it.
+  constructor(public llm: LLMProvider | null = null, public fetch?: typeof globalThis.fetch) {}
+  async send(kind: 'admin' | 'shop' | 'echo' | 'instagram', o: { from: string; to?: string; text?: string; choice?: string; name?: string; image?: { id: string; caption?: string } }) {
     const before = this.transport.sent.length;
-    const res = await postMeta(buildPayload(kind, { from: o.from, to: o.to ?? ADMIN_PNID, text: o.text ?? '', choice: o.choice, name: o.name }));
+    const res = await postMeta(buildPayload(kind, { from: o.from, to: o.to ?? ADMIN_PNID, text: o.text ?? '', choice: o.choice, name: o.name, image: o.image }));
     if (res.status !== 200) throw new Error(`webhook returned ${res.status}`);
     await this.drain();
     return this.transport.sent.slice(before).filter(m => m.content.type !== 'reaction').map(m => ({ ...m, text: toText(m.content), options: optionIds(m.content) }));
@@ -132,7 +133,7 @@ export class Bot {
   async drain() {
     for (let i = 0; i < 10 && env.EVENTS.sent.length; i++) {
       const msgs = env.EVENTS.sent.splice(0).map(job => queueMessage(job));
-      await handleQueueBatch({ queue: 'test', messages: msgs }, env, { transport: this.transport, llm: this.llm, transcriber: null });
+      await handleQueueBatch({ queue: 'test', messages: msgs }, env, { transport: this.transport, llm: this.llm, transcriber: null, ...(this.fetch ? { fetch: this.fetch } : {}) });
     }
   }
 }

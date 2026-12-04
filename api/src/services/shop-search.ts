@@ -29,7 +29,7 @@ export function nearness(b: Pick<Business, 'area' | 'city'>, where: Where): 0 | 
 // Ranks products from many shops for what the shopper typed. Only the best-covered tier is kept:
 // "jollof rice" shows items with both words when any have them, not every kind of rice.
 // full: every word was found (in the name or its section).
-export function rankAcross(query: string, rows: Row[], where: Where): Hit[] {
+export function rankAcross(query: string, rows: Row[], where: Where, limits = { perShop: PER_SHOP, max: MAX_RESULTS }): Hit[] {
   const words = queryWords(query);
   if (!words.length) return [];
   const scored = rows.filter(r => r.product.available && !r.product.deletedAt && hasStock(r.product)).map(r => {
@@ -47,10 +47,10 @@ export function rankAcross(query: string, rows: Row[], where: Where): Hit[] {
   const out: Hit[] = [];
   for (const x of tier) {
     const n = perShop.get(x.r.business.id) ?? 0;
-    if (n >= PER_SHOP) continue;
+    if (n >= limits.perShop) continue;
     perShop.set(x.r.business.id, n + 1);
     out.push({ product: x.r.product, business: x.r.business, near: x.near, full: best === words.length });
-    if (out.length >= MAX_RESULTS) break;
+    if (out.length >= limits.max) break;
   }
   return out;
 }
@@ -58,14 +58,18 @@ export function rankAcross(query: string, rows: Row[], where: Where): Hit[] {
 // A shop shoppers can be sent to: live, reachable on WhatsApp, not paused, and not opted out.
 export const searchable = (b: Business) => b.status === 'active' && b.inSearch !== false && !!String(b.whatsappDisplayNumber ?? '').replace(/\D/g, '') && !b.pausedUntil;
 
-export async function searchShops(db: Firestore, query: string, where: Where): Promise<Hit[]> {
-  if (!queryWords(query).length) return [];
+// Every product of every searchable shop, with its section's name.
+export async function searchRows(db: Firestore): Promise<Row[]> {
   const shops: Business[] = [];
   for await (const b of activeShops(db)) if (searchable(b)) shops.push(b);
-  const rows = (await Promise.all(shops.map(async business => {
+  return (await Promise.all(shops.map(async business => {
     const [products, cats] = await Promise.all([listProducts(db, business.id), listCategories(db, business.id)]);
     const catName = new Map(cats.map(c => [c.id, c.name]));
     return products.map(product => ({ product, business, categoryName: catName.get(product.categoryId ?? '') ?? '' }));
   }))).flat();
-  return rankAcross(query, rows, where);
+}
+
+export async function searchShops(db: Firestore, query: string, where: Where): Promise<Hit[]> {
+  if (!queryWords(query).length) return [];
+  return rankAcross(query, await searchRows(db), where);
 }

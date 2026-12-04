@@ -194,6 +194,6 @@ export function chainProviders(list: (LLMProvider | null | undefined)[]): LLMPro
     const input = x as Parameters<NonNullable<LLMProvider['converse']>>[0];
     return i < of - 1 ? { ...input, timeoutMs: Math.max(1000, Math.round(input.timeoutMs * 0.6)) } : input;
   }) as ReturnType<NonNullable<LLMProvider['converse']>>;
-  for (const key of ['writeTexts', 'pickPairs', 'readCatalog', 'matchPhotos'] as const) if (has(key)) (chain as unknown as Record<string, unknown>)[key] = (a: unknown) => run(key, a);
+  for (const key of ['writeTexts', 'pickPairs', 'readCatalog', 'matchPhotos', 'readItemPhoto', 'compareItems'] as const) if (has(key)) (chain as unknown as Record<string, unknown>)[key] = (a: unknown) => run(key, a);
   return chain;
 }

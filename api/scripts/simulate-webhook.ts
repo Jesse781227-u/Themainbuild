@@ -21,7 +21,7 @@ function devVars(): Record<string, string> {
   return Object.fromEntries(fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(l => /^[A-Z_]+=/.test(l)).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).replace(/^"|"$/g, '')]));
 }
 
-export function buildPayload(kind: string, o: { from: string; to: string; text: string; choice?: string; name?: string; id?: string; now?: number }) {
+export function buildPayload(kind: string, o: { from: string; to: string; text: string; choice?: string; name?: string; id?: string; now?: number; image?: { id: string; caption?: string } }) {
   const id = o.id ?? `wamid.sim.${crypto.randomUUID()}`;
   const ts = Math.floor((o.now ?? Date.now()) / 1000);
   if (kind === 'instagram') {
@@ -31,7 +31,9 @@ export function buildPayload(kind: string, o: { from: string; to: string; text: 
   if (kind === 'echo') {
     return { object: 'whatsapp_business_account', entry: [{ id: 'waba', changes: [{ field: 'smb_message_echoes', value: { messaging_product: 'whatsapp', metadata, message_echoes: [{ from: metadata.display_phone_number, to: o.from, id, timestamp: String(ts), type: 'text', text: { body: o.text } }] } }] }] };
   }
-  const message = o.choice
+  const message = o.image
+    ? { from: o.from, id, timestamp: String(ts), type: 'image', image: { id: o.image.id, mime_type: 'image/jpeg', ...(o.image.caption ? { caption: o.image.caption } : {}) } }
+    : o.choice
     ? { from: o.from, id, timestamp: String(ts), type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: o.choice, title: o.text || o.choice } } }
     : { from: o.from, id, timestamp: String(ts), type: 'text', text: { body: o.text } };
   return { object: 'whatsapp_business_account', entry: [{ id: 'waba', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', metadata, contacts: [{ wa_id: o.from, profile: { name: o.name ?? 'Test Customer' } }], messages: [message] } }] }] };

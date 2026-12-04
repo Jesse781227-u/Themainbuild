@@ -14,6 +14,10 @@ export interface ToolChoice { tool: string; args: Record<string, unknown> }
 // One line read from a menu or price list. Prices are naira as written (validated by the caller).
 export interface CatalogItem { name: string; price: number | null; category: string | null; stock?: number | null; description?: string | null; image?: number | null /* 1-based index into the photos passed in */ }
 
+// item: one or two plain words a shop would put in a product name ("dress", "sneakers").
+// names: other words shops use for the same kind of thing ("gown" → "dress"), so none is missed.
+export interface ItemLook { item: string; names?: string[]; words: string[]; colour: string | null }
+export type ItemMatch = 'same' | 'colour' | 'like';
 export interface PairItem { id: string; name: string; category: string; priceNaira: number }
 
 // ── The conversation agent (bots/agent.ts) ──
@@ -39,6 +43,11 @@ export interface LLMProvider {
   readCatalog?(input: { file?: { mimeType: string; bytes: ArrayBuffer }; text?: string; businessType?: string; categories?: string[]; images?: { mimeType: string; bytes: Uint8Array }[]; purpose?: 'products' | 'delivery' }): Promise<CatalogItem[]>;
   // Which product each photo shows: returns, per photo (in order), a 1-based index into names, or null.
   matchPhotos?(input: { names: string[]; photos: { mimeType: string; bytes: Uint8Array }[] }): Promise<(number | null)[]>;
+  // A shopper's photo of something they want (shoppers' number): what it is, in shop words. null: no product in it.
+  readItemPhoto?(input: { photo: { mimeType: string; bytes: Uint8Array }; note?: string }): Promise<ItemLook | null>;
+  // The shopper's photo against shop products' photos: per item (in order) the same item, the same in
+  // another colour, one that looks like it, or null (not like it).
+  compareItems?(input: { photo: { mimeType: string; bytes: Uint8Array }; items: { name: string; photo: { mimeType: string; bytes: Uint8Array } }[] }): Promise<(ItemMatch | null)[]>;
   // One conversation step (see AgentTurn). mode "text" forbids tool calls (the final reply).
   converse?(input: { system: string; turns: AgentTurn[]; tools: ToolSpec[]; mode: 'auto' | 'text'; timeoutMs: number }): Promise<ConverseStep>;
 }
@@ -73,6 +82,7 @@ export function quotaWait(body: string): number | null {
 const CATALOG_HEDGE_MS = 8_000;
 const CATALOG_TOTAL_MS = 75_000;
 const PHOTO_MATCH_TOTAL_MS = 150_000; // in the background, so it can take longer
+const COMPARE_TOTAL_MS = 25_000;      // a shopper is waiting
 
 const MAX_IMAGE_BYTES = 4_000_000;
 
@@ -344,6 +354,65 @@ export function geminiProvider(cfg: Pick<Config, 'GEMINI_API_KEY' | 'GEMINI_MODE
       try {
         for (const r of (JSON.parse(raw) as { photos?: { photo: number; product: number | null }[] }).photos ?? []) {
           if (Number.isInteger(r.photo) && r.photo >= 1 && r.photo <= photos.length && Number.isInteger(r.product) && r.product! >= 1 && r.product! <= names.length) out[r.photo - 1] = r.product!;
+        }
+      } catch { /* no matches */ }
+      return out;
+    },
+
+    async readItemPhoto({ photo, note }) {
+      const res = await gemini({
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.GEMINI_API_KEY! },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: [
+            'A shopper in Nigeria sent this photo to find shops that sell the item in it.',
+            note ? `Their message: "${note.slice(0, 200)}"` : '',
+            'Name the main item the way a small Nigerian shop would in a product name.',
+            'item: one or two plain words for what it is, e.g. "dress", "sneakers", "wig", "jollof rice", "handbag".',
+            'names: up to 3 other words Nigerian shops use for the same kind of item, e.g. for "gown": "dress", "maxi"; for "sneakers": "canvas", "trainers".',
+            'words: up to 6 more words a product name might use (style, fabric, pattern, e.g. "maxi", "ankara", "cowrie", "leather").',
+            'colour: its main colour in one word, or null.',
+            'If no product is clearly shown, item is "".',
+          ].filter(Boolean).join('\n') }, { inlineData: { mimeType: photo.mimeType, data: Buffer.from(photo.bytes).toString('base64') } }] }],
+          generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: { item: { type: 'STRING' }, names: { type: 'ARRAY', items: { type: 'STRING' } }, words: { type: 'ARRAY', items: { type: 'STRING' } }, colour: { type: 'STRING', nullable: true } }, required: ['item', 'words', 'colour'] } },
+        }),
+      });
+      if (!res.ok) throw new Error(`GEMINI_FAILED: ${res.status}`);
+      const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+      try {
+        const o = JSON.parse(json.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('') ?? '') as { item?: unknown; names?: unknown; words?: unknown; colour?: unknown };
+        const item = typeof o.item === 'string' ? o.item.trim().toLowerCase() : '';
+        if (!item) return null;
+        const list = (v: unknown, max: number) => Array.isArray(v) ? v.filter((w): w is string => typeof w === 'string').map(w => w.trim().toLowerCase()).filter(w => w && w !== item).slice(0, max) : [];
+        return { item, names: list(o.names, 3), words: list(o.words, 6), colour: typeof o.colour === 'string' && o.colour.trim() ? o.colour.trim().toLowerCase() : null };
+      } catch { return null; }
+    },
+
+    async compareItems({ photo, items }) {
+      const parts: Record<string, unknown>[] = [{ text: [
+        'A shopper sent the first photo. The others are products from shops, each with its name.',
+        'For each product, compare what it IS and how it LOOKS with the shopper\'s item:',
+        '"same": the same item (same design and colour; a different photo of it is fine).',
+        '"colour": the same design in another colour.',
+        '"like": a different item of the same kind with a similar look (cut, pattern or style).',
+        'null: a different kind of thing, or it does not look like it.',
+        'Be strict with "same". Most products will be "like" or null.',
+      ].join('\n') }, { text: 'Shopper\'s photo:' }, { inlineData: { mimeType: photo.mimeType, data: Buffer.from(photo.bytes).toString('base64') } }];
+      items.forEach((it, i) => parts.push({ text: `Product ${i + 1}: ${it.name}` }, { inlineData: { mimeType: it.photo.mimeType, data: Buffer.from(it.photo.bytes).toString('base64') } }));
+      const res = await geminiRace({
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.GEMINI_API_KEY! },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: { products: { type: 'ARRAY', items: { type: 'OBJECT', properties: { product: { type: 'INTEGER' }, match: { type: 'STRING', enum: ['same', 'colour', 'like', 'none'] } }, required: ['product', 'match'] } } }, required: ['products'] } },
+        }),
+      }, CATALOG_HEDGE_MS, COMPARE_TOTAL_MS);
+      if (!res.ok) throw new Error(`GEMINI_FAILED: ${res.status}`);
+      const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+      const out: (ItemMatch | null)[] = items.map(() => null);
+      try {
+        for (const r of (JSON.parse(json.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('') ?? '') as { products?: { product: number; match: string }[] }).products ?? []) {
+          if (Number.isInteger(r.product) && r.product >= 1 && r.product <= items.length && ['same', 'colour', 'like'].includes(r.match)) out[r.product - 1] = r.match as ItemMatch;
         }
       } catch { /* no matches */ }
       return out;

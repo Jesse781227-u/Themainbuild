@@ -7,6 +7,8 @@
 //   "jollof rice"            → area question if new, then the cards
 //   "jollof rice in Lekki"   → that area is saved, then the cards
 //   "Lekki" / "change area"  → a new area (and the last search again)
+//   a photo ("who sells this in Surulere?") → the same item, other colours and look-alikes
+//                                             (services/photo-search.ts; area asked first if new)
 import { C } from '../db';
 import { formatKobo } from '../lib/money';
 import { log } from '../lib/logger';
@@ -19,9 +21,12 @@ import { searchShops, type Hit, type Where } from '../services/shop-search';
 import { showTyping } from '../services/presence';
 import { imageFor } from './product-cards';
 import { queryWords } from './shop';
-import { readInput, transcribeVoice, type BotDeps } from './common';
+import { fetchMedia, readInput, transcribeVoice, type BotDeps } from './common';
+import { searchByPhoto, type Image, type PhotoHit } from '../services/photo-search';
+import type { Config } from '../config';
+import type { ItemLook } from '../services/ai';
 
-export interface Shopper { phone: string; area: string | null; city: string | null; awaiting?: 'area' | null; pending?: string | null; lastQuery?: string | null; updatedAt: string }
+export interface Shopper { phone: string; area: string | null; city: string | null; awaiting?: 'area' | null; pending?: string | null; pendingPhoto?: { id: string; note: string } | null; lastQuery?: string | null; updatedAt: string }
 
 const GREETING = /^(hi+|hello+|hey+|hiya|helo|good (morning|afternoon|evening|day)|how far|how you dey|hi there|hello there|morning|evening|afternoon)(\s+relay)?[\s!.,🙂👋😊]*$/i;
 const CHANGE_AREA = /^(change|new|update|set|my)\s+(area|location)$|^(area|location)$/i;
@@ -52,20 +57,60 @@ export const sellerMessage = (h: Hit) => `Hi! I'd like the ${h.product.name} (${
 
 const placeName = (w: Where) => w.area ?? w.city ?? '';
 
-export function resultsMessage(cfg: { API_BASE_URL: string }, query: string, hits: Hit[], where: Where): OutboundContent {
-  const what = clip(queryWords(query).join(' ') || query, 40);
-  const near = hits.some(h => h.near > 0);
-  const card = (h: Hit) => ({
-    imageUrl: imageFor(cfg, h.product),
-    body: `*${h.product.name}*\n${formatKobo(h.product.priceKobo)}\n${h.business.name}${h.business.area ? ` · ${h.business.area}` : ''}`,
-    url: shopLink(h.business.whatsappDisplayNumber, sellerMessage(h))!,
-  });
-  const intro = !hits[0].full ? `Closest to "${what}" I found 👇` : near ? `${cap(what)} near ${placeName(where)} 👇` : `${cap(what)} 👇 None in ${placeName(where)} yet, these are from other areas.`;
+// Swipe cards (or one card) whose button opens the seller's chat. tag: a first line, e.g. "Same dress".
+function linkCards(cfg: { API_BASE_URL: string }, intro: string, hits: Hit[], tag: (h: Hit) => string | null = () => null): OutboundContent {
+  const card = (h: Hit) => {
+    const t = tag(h);
+    return {
+      imageUrl: imageFor(cfg, h.product),
+      body: `${t ? `_${t}_\n` : ''}*${h.product.name}*\n${formatKobo(h.product.priceKobo)}\n${h.business.name}${h.business.area ? ` · ${h.business.area}` : ''}`,
+      url: shopLink(h.business.whatsappDisplayNumber, sellerMessage(h))!,
+    };
+  };
   if (hits.length === 1) {
     const c = card(hits[0]);
     return { type: 'interactive', interactive: { type: 'cta_url', header: { type: 'image', image: { link: c.imageUrl } }, body: { text: `${intro}\n\n${c.body}` }, action: { name: 'cta_url', parameters: { display_text: fitTitle('Chat with seller', 20), url: c.url } } } };
   }
   return linkCarousel(`${intro}\nTap a card to chat with the seller.`, hits.map(h => ({ ...card(h), button: 'Chat with seller' })));
+}
+
+export function resultsMessage(cfg: { API_BASE_URL: string }, query: string, hits: Hit[], where: Where): OutboundContent {
+  const what = clip(queryWords(query).join(' ') || query, 40);
+  const near = hits.some(h => h.near > 0);
+  const intro = !hits[0].full ? `Closest to "${what}" I found 👇` : near ? `${cap(what)} near ${placeName(where)} 👇` : `${cap(what)} 👇 None in ${placeName(where)} yet, these are from other areas.`;
+  return linkCards(cfg, intro, hits);
+}
+
+// Photo results: "Found 5 near Surulere 👇 The same dress, other colours and some that look like it."
+// look: what the photo shows; a card's label uses the word in that shop's own name ("Same dress").
+export function photoResultsMessage(cfg: { API_BASE_URL: string }, look: Pick<ItemLook, 'item' | 'names'>, hits: PhotoHit[], where: Where): OutboundContent {
+  const item = look.item;
+  const short = item.split(/\s+/).length <= 2 && item.length <= 14;
+  const word = (name: string) => [item, ...(look.names ?? [])].find(w => w.split(/\s+/).length <= 2 && w.length <= 14 && name.toLowerCase().includes(w));
+  const has = (m: PhotoHit['match']) => hits.some(h => h.match === m);
+  const kinds = [has('same') && `the same ${short ? item : 'item'}`, has('colour') && 'other colours', has('like') && 'some that look like it'].filter(Boolean) as string[];
+  const what = kinds.length ? cap(kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds[kinds.length - 1]}` : kinds[0]) + '.' : '';
+  const near = hits.some(h => h.near > 0);
+  const intro = near ? `Found ${hits.length} near ${placeName(where)} 👇 ${what}` : `Found ${hits.length} 👇 None in ${placeName(where)} yet, these are from other areas.${what ? ` ${what}` : ''}`;
+  const tag = (h: Hit) => { const m = (h as PhotoHit).match; return m === 'same' ? (word(h.product.name) ? `Same ${word(h.product.name)}` : 'Same item') : m === 'colour' ? 'Other colour' : m === 'like' ? 'Looks like it' : null; };
+  return linkCards(cfg, intro.trim(), hits, tag);
+}
+
+export const PHOTO_NOT_READ = "Sorry, I can't look at photos right now 😕 Please type what you want, e.g. red ankara dress.";
+export const PHOTO_UNCLEAR = "I couldn't tell what's in that photo 🤔 Type what you want, e.g. red ankara dress.";
+
+// A product photo for the AI to compare: ours from storage, others fetched (jpeg/png/webp, max 4 MB).
+async function loadImage(cfg: Pick<Config, 'API_BASE_URL'>, deps: BotDeps, url: string): Promise<Image | null> {
+  const key = url.startsWith(`${cfg.API_BASE_URL}/media/`) ? url.slice(`${cfg.API_BASE_URL}/media/`.length) : null;
+  if (key && deps.images) {
+    const obj = await deps.images.get(key);
+    if (obj) return { mimeType: obj.httpMetadata?.contentType ?? 'image/jpeg', bytes: new Uint8Array(await new Response(obj.body).arrayBuffer()) };
+  }
+  const res = await deps.fetch(url).catch(() => null);
+  const mimeType = (res?.headers.get('content-type') ?? '').split(';')[0];
+  if (!res?.ok || !/^image\/(jpeg|png|webp)$/.test(mimeType)) return null;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  return bytes.byteLength <= 4_000_000 ? { mimeType, bytes } : null;
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -86,6 +131,15 @@ export async function handleShopper(ctx: ShopperContext, deps: BotDeps) {
     text = heard;
   }
   text = text.trim();
+
+  // ── A photo of what they want ──
+  if (input.imageId) {
+    const { place } = splitPlace(text);
+    const where = place ?? readPlace(text);
+    if (where) await save({ area: where.area, city: where.city, awaiting: null });
+    if (!(me.area || me.city)) { await save({ awaiting: 'area', pending: null, pendingPhoto: { id: input.imageId, note: text } }); return reply(`I'll find it 👀 ${AREA_ASK}`); }
+    return photoSearch({ id: input.imageId, note: text });
+  }
   if (!text) return reply(WHAT_ASK);
   const hasArea = !!(me.area || me.city);
 
@@ -101,7 +155,9 @@ export async function handleShopper(ctx: ShopperContext, deps: BotDeps) {
     if (where) {
       await save({ area: where.area, city: where.city, awaiting: null });
       const q = me.pending ?? null;
-      await save({ pending: null });
+      const photo = me.pendingPhoto ?? null;
+      await save({ pending: null, pendingPhoto: null });
+      if (photo) return photoSearch(photo);
       if (!q) return reply(`Got it, ${placeName(where)} 👍 ${WHAT_ASK}`);
       return search(q);
     }
@@ -110,7 +166,7 @@ export async function handleShopper(ctx: ShopperContext, deps: BotDeps) {
       const { query, place: inline } = splitPlace(text);
       if (inline) { await save({ area: inline.area, city: inline.city, awaiting: null, pending: null }); return search(query); }
       const wants = !GREETING.test(text) && queryWords(text).length ? text : me.pending ?? null;
-      await save({ awaiting: 'area', pending: wants });
+      await save({ awaiting: 'area', pending: wants, pendingPhoto: null });
       return reply(GREETING.test(text) ? `Hi 👋 Tell me what you want and I'll find shops that sell it.\n\n${AREA_ASK}` : AREA_ASK);
     }
     await save({ awaiting: null }); // they moved on to a search instead
@@ -135,5 +191,22 @@ export async function handleShopper(ctx: ShopperContext, deps: BotDeps) {
     log('info', 'shopper_search', { words: queryWords(query).length, results: hits.length, shops: new Set(hits.map(h => h.business.id)).size });
     if (!hits.length) return reply(`No shop on Relay has "${clip(query, 40)}" yet 😕 Try another word.`);
     return reply(resultsMessage(cfg, query, hits, where));
+  }
+
+  async function photoSearch(p: { id: string; note: string }) {
+    const where: Where = { area: me.area, city: me.city };
+    const token = cfg.SHOPPER_BOT_ACCESS_TOKEN ?? cfg.ADMIN_BOT_ACCESS_TOKEN ?? '';
+    const media = await fetchMedia(cfg, deps, token, p.id).catch(() => null);
+    if (!media) return reply("Sorry, I couldn't open that photo. Please send it again, or type what you want.");
+    const photo: Image = { mimeType: media.mimeType, bytes: new Uint8Array(media.bytes) };
+    const res = await searchByPhoto(db, deps.llm, photo, where, { note: p.note, load: url => loadImage(cfg, deps, url) })
+      .catch(e => { log('warn', 'photo_search_failed', { error: String(e instanceof Error ? e.message : e).slice(0, 120) }); return null; });
+    if (!res) return reply(PHOTO_NOT_READ);
+    if (!res.look) return reply(PHOTO_UNCLEAR);
+    const { look } = res;
+    await save({ lastQuery: [look.colour, look.item].filter(Boolean).join(' ') });
+    log('info', 'shopper_photo_search', { results: res.hits.length, shops: new Set(res.hits.map(h => h.business.id)).size, same: res.hits.filter(h => h.match === 'same').length });
+    if (!res.hits.length) return reply(`No shop on Relay has a ${clip(look.item, 30)} like that yet 😕 Try another photo, or type what you want.`);
+    return reply(photoResultsMessage(cfg, look, res.hits, where));
   }
 }
