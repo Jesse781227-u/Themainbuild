@@ -1,62 +1,81 @@
 # Relay
 
-Relay is a merchant operations platform for small and medium businesses in Nigeria: e-commerce (web storefront and automated WhatsApp commerce) plus CRM and push advertising. The codebase contains the web dashboard/storefront and an API that owns tenant authorization, catalogue, inventory, orders, customers, delivery, notifications, WhatsApp orchestration, and push campaigns.
+Relay runs a small business's shop inside WhatsApp (and, next, Instagram DMs), for SMEs in Nigeria. There is no merchant dashboard.
 
-## Current architecture decisions
+- **Owners** manage their business by chatting with the Relay **Admin Bot** (a Relay-owned WhatsApp number): products, stock, orders, debts and reports, by text or voice note.
+- **Customers** message the merchant's **own WhatsApp Business number**, which is connected through Meta Embedded Signup with coexistence. Relay's **Shop Bot** answers there: product carousels, checkout, Bachs payment details, payment confirmation and delivery. It hands over to the owner when it's unsure.
 
-- WhatsApp uses Meta Cloud API directly; n8n orchestrates workflows and is not a source of truth.
-- Customer checkout is isolated behind the backs.io payment-provider interface.
-- Delivery supports merchant-defined zones, prices, timeframes, scheduled batches, pickup, and optional Uber Direct express delivery.
-- Firestore is the persistence layer and Admin SDK access stays server-side.
-- Environment values are never committed. See [.env.example](.env.example) and [docs/production-context.md](docs/production-context.md).
+The pivot is in progress on `pivot/whatsapp-native`. The audit, decisions and phase plan are in [docs/PIVOT_AUDIT.md](docs/PIVOT_AUDIT.md). The pre-pivot web app is preserved at the tag `pre-pivot`.
+
+## Architecture
+
+- **API on Cloudflare Workers**: owns all data and all bot logic. Meta and Bachs webhooks are signature-verified, idempotent, saved, acknowledged, then processed from a Cloudflare Queue. Hono on Workers, talking to Firestore over REST (`api/src/lib/firestore.ts`), with Workers Assets for the legal pages and R2 for product images.
+- **Firestore**: flat top-level collections, each document carrying a `businessId`. No client access (deny-all rules). Only the API reads and writes, using service-account credentials.
+- **AI**: Gemini parses intents and picks typed tools. OpenAI transcribes voice notes. The model never writes to Firestore: tools validate with zod and write within the caller's business.
+- **Payments**: Bachs, split at source. Each merchant has their own Bachs account; owners see one 4.5% fee (max ₦4,000): Relay's 3% of the goods (capped at ₦2,000, never on delivery) plus Bachs's 1.5% of the transfer (capped at ₦2,000), recorded separately; the owner chooses whether customers pay both on top or the owner absorbs them. All money is integer kobo.
+- **Scheduled jobs**: Cron Triggers on the same Worker (stock-hold release, the 20:00 Africa/Lagos daily summary).
+- **Outside the 24-hour window** only approved templates can be sent. They are listed in [docs/meta-templates.md](docs/meta-templates.md). Broadcasts go only to customers who opted in (SUBSCRIBE / STOP), and the owner sees the audience size and cost first.
+- **Meta-required pages**: `api/public/` (Privacy, Terms, Data Deletion), served as static assets. These are drafts awaiting legal review.
 
 ## Local development
 
-Install dependencies in both packages, copy `.env.example` to local environment files, start Firebase emulators, then run the web and API dev servers.
-
 ```text
-cd web && npm install && npm run dev
-cd api && npm install && npm run dev
-firebase emulators:start
+cd api && npm install
+cp .dev.vars.example .dev.vars   # secrets for `wrangler dev`; RELAY_ENV etc. come from wrangler.toml
+cd .. && npm run dev             # Firestore emulator + `wrangler dev` (http://localhost:8787)
 ```
 
-The API validates production environment requirements at startup. Development may use the Firebase Auth/Firestore emulator variables.
+The emulator needs Java 21; `npm run dev` fetches the Firebase CLI with npx. `wrangler dev` runs the Worker locally with a local queue, R2 bucket and rate limiter. To fire the cron handler locally, run `npx wrangler dev --test-scheduled` and open `/__scheduled?cron=*+*+*+*+*`.
 
-## Repository structure
+## Trying the bots locally
 
-- `web/` — React/Vite dashboard, onboarding, public storefront, PWA shell, push opt-in
-- `api/` — Express API, Firebase Admin, commerce, delivery, CRM, WhatsApp, and push campaigns
-- `shared/` — shared domain types
-- `firestore.rules`, `storage.rules`, `firebase.json` — Firebase infrastructure configuration
-- `render.yaml` — separate Render web/API service definitions
+With `META_SEND_MODE=log` in `api/.dev.vars`, replies are never sent to Meta. `ADMIN_BOT_ACCESS_TOKEN` still needs a value (any placeholder works in log mode).
 
-## Build and tests
+**In the browser:** two WhatsApp-style chat screens (use the browser's mobile emulation for the real look):
+
+- http://localhost:8787/dev/owner is a brand-new business owner chatting with the Relay Admin Bot: say "Hi" and sign up.
+- http://localhost:8787/dev/customer is a customer of the shop that owner creates. It shows the shop once signup is done and the connect link has been used: in the local chat that link has a **Connect (test mode)** button that gives the shop a pretend number.
+
+The ⋮ menu has Clear chat and "Start as a new business owner / customer" (a new number). Each message goes through the real signed webhook, queue and bot code. These pages only exist when `RELAY_ENV=development` and `META_SEND_MODE=log`. Running `npm test` wipes the emulator.
+
+**From the terminal:** replies are also printed in the `wrangler dev` console. Send signed, Meta-shaped webhooks with the simulator:
 
 ```text
-npm run build --prefix web
-npm run build --prefix api
-npm test --prefix api
+cd api
+npm run simulate -- admin "hi"                                   # onboarding starts
+npm run simulate -- admin "add Jollof rice, 2500, 10"
+npm run simulate -- shop --to <merchant phone_number_id> "hi"
+npm run simulate -- shop --to <id> --choice add:<productId> "Add to cart"
+npm run simulate -- echo --to <id> --from 2348090000001 "I'll take it from here"   # owner takeover
+npm run simulate -- instagram --to <ig account id> --from igsid-1 "price?"
 ```
 
-The test command currently performs strict API type checking. Emulator-backed rules, concurrency, and provider contract tests should run in CI once the Firebase CLI is provisioned in the runner.
+The bots work without AI keys: plain commands ("products", "restock rice 5", "RLY-ABCDE paid") are matched by rules. With `GEMINI_API_KEY` set, other messages go to Gemini, which can only pick one of the bot's typed tools. With `OPENAI_API_KEY` set, voice notes are transcribed.
 
-## Render deployment
+## Tests
 
-The repository includes [render.yaml](render.yaml), which defines two services:
+```text
+npm run test:emulators --prefix api
+```
 
-- `relay-web` — static Vite output from `web/dist`
-- `relay-api` — Node API listening on Render’s `PORT`, with `/health` as its health check
+This runs the API tests against the Firestore emulator under the `demo-relay` project. CI runs the same command on every push.
 
-To deploy:
+## Deployment
 
-1. Push this repository to GitHub.
-2. In Render, choose **New → Blueprint**, connect the repository, and select `render.yaml`.
-3. Create separate Render environment groups for Development, Staging, and Production.
-4. Set the API variables from `.env.example` on `relay-api`. At minimum, production needs `RELAY_ENV`, `API_BASE_URL`, `WEB_BASE_URL`, `CORS_ORIGIN`, Firebase Admin credentials, and `TOKEN_ENCRYPTION_KEY`.
-5. Set the client variables on `relay-web` before its build. At minimum, set `VITE_API_BASE_URL` to the public API URL and provide the `VITE_FIREBASE_*` client configuration. Vite embeds these values during the build.
-6. Deploy the API first, confirm `/health` and `/health/deep`, then deploy the web service.
-7. Update `CORS_ORIGIN` to the final web URL and redeploy the API if the web URL changes.
+```text
+npm run deploy:staging --prefix api      # or deploy:production
+```
 
-For `FIREBASE_ADMIN_PRIVATE_KEY`, paste the service-account key as a Render secret with escaped newlines (`\n`). The API converts those escaped newlines before initializing Firebase Admin. Never place production credentials in Git or in `web` variables unless they are explicitly `VITE_` client configuration values.
+`wrangler.toml` defines the development, staging and production environments: one queue (plus dead-letter queue) and one R2 bucket each, and the cron triggers. Create those resources once per environment with `npx wrangler queues create` and `npx wrangler r2 bucket create`, and deploy `firestore.indexes.json` (including the TTL policy on `inboundEvents.expireAt`) with `firebase deploy --only firestore`.
 
-After deployment, configure Firebase Auth authorized domains, Meta/n8n webhook URLs, backs.io webhook URLs, and any Uber Direct callback URL with the deployed API hostname. Production should use separate Firebase, Render, and external-provider credentials from development and staging.
+Secrets are set with `npx wrangler secret put <NAME> --env <env>`, never committed. Outside development the Worker refuses to serve without:
+- the Firebase service account (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`);
+- a 64-hex-character `TOKEN_ENCRYPTION_KEY`;
+- `META_APP_SECRET`;
+- a `META_VERIFY_TOKEN` of at least 16 characters.
+
+It also refuses `FIRESTORE_EMULATOR_HOST` outside development. Development, staging and production use separate Firebase projects, Workers environments and provider credentials.
+
+## Tracker
+
+`npm run dev` also serves the one-week tracker at http://localhost:4700 (or `npm run tracker` on its own) ([tools/mvp-tracker/tasks.mjs](tools/mvp-tracker/tasks.mjs)).
