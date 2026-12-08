@@ -1,0 +1,22 @@
+{
+  "//": "Copy to sessions.json (git-ignored). One entry per paired WhatsApp number.",
+  "apiUrl": "https://relay-api-staging.0xjave.workers.dev",
+  "credentialsPath": "../../relayafrica-fcc2a-firebase-adminsdk-fbsvc-37cb338ebb.json",
+  "sessions": [
+    {
+      "//": "The Relay Admin Bot number. phoneNumberId MUST equal the Worker's ADMIN_BOT_PHONE_NUMBER_ID.",
+      "id": "relay-admin",
+      "phoneNumberId": "bridge-admin-1",
+      "displayPhoneNumber": "+2349013406288",
+      "pairWithPhone": "2349013406288"
+    },
+    {
+      "//": "One pilot shop. Seeded with `npm run seed` so the Worker routes its messages.",
+      "id": "shop-pilot-1",
+      "phoneNumberId": "bridge-shop-1",
+      "displayPhoneNumber": "+2348000000001",
+      "pairWithPhone": "2348000000001",
+      "businessId": "REPLACE_WITH_THE_SHOP_BUSINESS_ID"
+    }
+  ]
+}

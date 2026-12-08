@@ -1,0 +1,20 @@
+{
+  "name": "relay-wa-bridge",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pilot-only WhatsApp Web bridge for Relay: pairs real numbers with headless Chromium, sends what the Worker queues in bridgeSends, and forwards inbound messages as signed Meta-shaped webhooks.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "seed": "node src/seed.mjs",
+    "dry-run": "node src/index.mjs --dry-run"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.23.0"
+  }
+}

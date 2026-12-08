@@ -117,6 +117,41 @@ export function graphTransport(cfg: Pick<Config, 'META_GRAPH_VERSION' | 'INSTAGR
   };
 }
 
+// A template as readable text, for transports that have none (the WhatsApp Web bridge, Instagram, logs).
+export function templateText(content: OutboundContent): string {
+  if (content.type !== 'template') return toText(content);
+  type Parameter = { type?: string; text?: string; image?: { link?: string } };
+  const components = (content.components ?? []) as { type?: string; parameters?: Parameter[] }[];
+  const body = components.find(c => c.type === 'body')?.parameters ?? [];
+  const lines = body.map(p => p.text).filter((t): t is string => typeof t === 'string' && t.length > 0);
+  const header = components.find(c => c.type === 'header')?.parameters?.find(p => p.type === 'image')?.image?.link;
+  return [header, ...lines].filter(Boolean).join(NEWLINE) || `[template ${content.name}]`;
+}
+
+// META_SEND_MODE=bridge: hand every message to tools/wa-bridge/, which sends it from a paired WhatsApp
+// Web session. The Worker keeps the queue, leases and retries; the bridge is the only thing with a
+// browser. WhatsApp Web has no buttons, lists or templates, so the bridge gets the text rendering too
+// (numbered options: the bots already read a typed number, see optionIds()).
+export function bridgeTransport(db: Firestore): Transport {
+  return {
+    async sendWhatsApp(sender, to, content) {
+      const id = `bridge_${crypto.randomUUID()}`;
+      const at = new Date().toISOString();
+      await db.create(db.doc(C.bridgeSends, id), {
+        id, phoneNumberId: sender.phoneNumberId, to, content, text: templateText(content),
+        status: 'pending', attempts: 0, leaseUntil: null, createdAt: at,
+      });
+      return { messageId: id };
+    },
+    async sendInstagram(sender, to, text) {
+      // The bridge is WhatsApp Web only: Instagram DMs still need the Meta API.
+      throw new Error(`BRIDGE_INSTAGRAM_UNSUPPORTED: ${sender.igAccountId} → ${to}: ${text.slice(0, 40)}`);
+    },
+    // WhatsApp Web shows "typing…" while a message is being composed; nothing to do here.
+    async markTyping() { /* no-op */ },
+  };
+}
+
 // Development only (config refuses it elsewhere): prints messages instead of sending them.
 export function logTransport(): Transport {
   let n = 0;
@@ -129,7 +164,10 @@ export function logTransport(): Transport {
   };
 }
 
-export const transportFor = (cfg: Config, doFetch?: typeof fetch) => (cfg.META_SEND_MODE === 'log' ? logTransport() : graphTransport(cfg, doFetch));
+export const transportFor = (cfg: Config, db: Firestore, doFetch?: typeof fetch) =>
+  cfg.META_SEND_MODE === 'log' ? logTransport()
+  : cfg.META_SEND_MODE === 'bridge' ? bridgeTransport(db)
+  : graphTransport(cfg, doFetch);
 
 // Meta media (voice notes, photos): GET /{media-id} gives a short-lived URL that also needs the token.
 export async function downloadMedia(cfg: Pick<Config, 'META_GRAPH_VERSION'>, accessToken: string, mediaId: string, doFetch: typeof fetch = (...a) => fetch(...a)) {
@@ -150,19 +188,21 @@ export const shopperBotNumber = (cfg: Pick<Config, 'SHOPPER_BOT_PHONE_NUMBER_ID'
 
 // Which number a message goes out from.
 export async function resolveSender(db: Firestore, cfg: Config, from: From): Promise<Sender> {
+  // The bridge needs only which number to send from: a paired WhatsApp Web session, not a Meta token.
+  const bridge = cfg.META_SEND_MODE === 'bridge';
   if ('shopperBot' in from) {
     const id = shopperBotNumber(cfg);
     const token = cfg.SHOPPER_BOT_ACCESS_TOKEN ?? cfg.ADMIN_BOT_ACCESS_TOKEN;
-    if (!id || !token) throw new Error('SHOPPER_BOT_NOT_CONFIGURED');
-    return { phoneNumberId: id, accessToken: token };
+    if (!id || (!token && !bridge)) throw new Error('SHOPPER_BOT_NOT_CONFIGURED');
+    return { phoneNumberId: id, accessToken: token ?? '' };
   }
   if ('adminBot' in from) {
-    if (!cfg.ADMIN_BOT_PHONE_NUMBER_ID || !cfg.ADMIN_BOT_ACCESS_TOKEN) throw new Error('ADMIN_BOT_NOT_CONFIGURED');
-    return { phoneNumberId: cfg.ADMIN_BOT_PHONE_NUMBER_ID, accessToken: cfg.ADMIN_BOT_ACCESS_TOKEN };
+    if (!cfg.ADMIN_BOT_PHONE_NUMBER_ID || (!cfg.ADMIN_BOT_ACCESS_TOKEN && !bridge)) throw new Error('ADMIN_BOT_NOT_CONFIGURED');
+    return { phoneNumberId: cfg.ADMIN_BOT_PHONE_NUMBER_ID, accessToken: cfg.ADMIN_BOT_ACCESS_TOKEN ?? '' };
   }
   const conn = await db.get(db.doc(C.whatsappConnections, from.businessId));
-  if (!conn || conn.status !== 'connected' || !conn.accessTokenEncrypted) throw new Error('WHATSAPP_NOT_CONNECTED');
-  return { phoneNumberId: String(conn.phoneNumberId), accessToken: decrypt(String(conn.accessTokenEncrypted), cfg) };
+  if (!conn || conn.status !== 'connected' || (!bridge && !conn.accessTokenEncrypted)) throw new Error('WHATSAPP_NOT_CONNECTED');
+  return { phoneNumberId: String(conn.phoneNumberId), accessToken: bridge ? '' : decrypt(String(conn.accessTokenEncrypted), cfg) };
 }
 
 export async function resolveInstagramSender(db: Firestore, cfg: Config, businessId: string): Promise<InstagramSender> {
@@ -186,7 +226,9 @@ export async function send(db: Firestore, cfg: Config, transport: Transport, arg
   const conversation = await db.get(db.doc(C.conversations, args.conversationId));
   // From Relay's shoppers' number to a shop's customer: that chat's own window (relayInboundAt).
   const lastIn = ('shopperBot' in args.from ? conversation?.relayInboundAt ?? conversation?.lastInboundAt : conversation?.lastInboundAt) as string | null;
-  if (args.content.type !== 'template' && !windowOpen(lastIn, args.now)) throw new WindowClosedError();
+  // Meta's 24-hour customer service window is a Cloud API rule. A paired WhatsApp Web session can send
+  // at any time, so bridge mode never blocks — and never needs an approved template.
+  if (cfg.META_SEND_MODE !== 'bridge' && args.content.type !== 'template' && !windowOpen(lastIn, args.now)) throw new WindowClosedError();
   if (conversation?.channel === 'instagram' && 'businessId' in args.from) {
     const sender = await resolveInstagramSender(db, cfg, args.from.businessId);
     const result = await transport.sendInstagram(sender, args.to, toText(args.content));

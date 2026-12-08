@@ -22,7 +22,7 @@ export async function handleQueueBatch(batch: MessageBatchLike<QueueJob>, env: E
   const db = getDb(env);
   const cfg = getConfig(env);
   const doFetch = deps.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
-  const transport = deps.transport ?? transportFor(cfg, doFetch);
+  const transport = deps.transport ?? transportFor(cfg, db, doFetch);
   const handlers = deps.handlers ?? createBotHandlers({
     transport, fetch: doFetch, images: env.PRODUCT_IMAGES, now: deps.now,
     llm: deps.llm !== undefined ? deps.llm : chainProviders([groqProvider(cfg, doFetch), geminiProvider(cfg, doFetch)]), // Groq's free tier first, then Gemini

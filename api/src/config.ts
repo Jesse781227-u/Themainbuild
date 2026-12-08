@@ -46,8 +46,13 @@ const schema = z.object({
   // Embedded Signup (the merchant connects their own number).
   META_APP_ID: optionalString,
   META_ES_CONFIG_ID: optionalString,
-  // "log" prints outgoing messages instead of calling Meta (local development and the simulator).
-  META_SEND_MODE: z.enum(['live', 'log']).default('live'),
+  // How outgoing WhatsApp messages leave Relay.
+  //   live   — the Meta Cloud API (the production path).
+  //   log    — print instead of send (local development and the simulator); refused outside development.
+  //   bridge — hand the message to the WhatsApp Web bridge (tools/wa-bridge/): an unofficial, pilot-only
+  //            transport for numbers that cannot go through Embedded Signup yet. Bypasses Meta's
+  //            24-hour window because WhatsApp Web has no such rule.
+  META_SEND_MODE: z.enum(['live', 'log', 'bridge']).default('live'),
   // TODO(jesse): confirm the Instagram messaging API variant (Instagram Login → graph.instagram.com,
   // or Facebook Login → graph.facebook.com) once the Instagram permission is approved (Y9).
   INSTAGRAM_GRAPH_HOST: z.string().default('graph.instagram.com'),
@@ -113,7 +118,7 @@ export function parseConfig(env: Record<string, unknown>): Config {
     if (!parsed.META_APP_SECRET) throw new Error('META_APP_SECRET is required outside development.');
     if (!parsed.META_VERIFY_TOKEN || parsed.META_VERIFY_TOKEN.length < 16) throw new Error('META_VERIFY_TOKEN must be at least 16 characters outside development.');
     if (parsed.FIRESTORE_EMULATOR_HOST) throw new Error('FIRESTORE_EMULATOR_HOST must not be set outside development.');
-    if (parsed.META_SEND_MODE !== 'live') throw new Error('META_SEND_MODE must be "live" outside development.');
+    if (parsed.META_SEND_MODE === 'log') throw new Error('META_SEND_MODE must be "live" or "bridge" outside development.');
     if (parsed.RELAY_ENV === 'production' && parsed.PAYMENTS_MODE === 'simulated') throw new Error('PAYMENTS_MODE must not be "simulated" in production.');
   }
   return parsed;

@@ -52,6 +52,13 @@ npm run simulate -- instagram --to <ig account id> --from igsid-1 "price?"
 
 The bots work without AI keys: plain commands ("products", "restock rice 5", "RLY-ABCDE paid") are matched by rules. With `GEMINI_API_KEY` set, other messages go to Gemini, which can only pick one of the bot's typed tools. With `OPENAI_API_KEY` set, voice notes are transcribed.
 
+### Real WhatsApp before Meta verification (pilot only)
+
+`META_SEND_MODE=bridge` hands messages to [tools/wa-bridge](tools/wa-bridge/README.md), which pairs real
+numbers with WhatsApp Web in a headless browser and forwards inbound messages as signed webhooks. It is
+unofficial, can get numbers banned, and is meant only for dedicated pilot numbers — never a merchant's
+real line, never broadcasts. Everything else in the Worker stays the same.
+
 ## Tests
 
 ```text

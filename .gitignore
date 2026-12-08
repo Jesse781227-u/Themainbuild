@@ -15,3 +15,9 @@ tools/mvp-tracker/state.json
 
 # Firebase service-account keys
 *-firebase-adminsdk-*.json
+
+# WhatsApp Web bridge (tools/wa-bridge): local sessions and pairing material
+tools/wa-bridge/sessions.json
+tools/wa-bridge/.sessions/
+tools/wa-bridge/*qr*.png
+tools/wa-bridge/*.qr
