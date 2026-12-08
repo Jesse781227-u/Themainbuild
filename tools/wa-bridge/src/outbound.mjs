@@ -32,6 +32,8 @@ async function deliver(client, MessageMedia, m) {
   }
   if (content.type === 'document' && content.link) {
     const media = await MessageMedia.fromUrl(content.link, { unsafeMime: true });
+    // The URL is an R2 key with no name; keep the one the Worker already gave the file (receipts).
+    if (content.filename) media.filename = content.filename;
     return client.sendMessage(to, media, { sendMediaAsDocument: true, caption: content.caption ?? '' });
   }
   // Reactions need the id of the message being reacted to, which a paired Web session does not share.

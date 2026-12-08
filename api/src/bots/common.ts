@@ -10,6 +10,7 @@ import type { Business } from '../domain/business';
 import type { Product } from '../domain/commerce';
 import type { LLMProvider, Transcriber } from '../services/ai';
 import { downloadMedia, type Transport } from '../services/channel';
+import { BRIDGE_MEDIA_PREFIX, readBridgeMedia } from '../services/bridge-media';
 import type { InboundEvent } from '../services/inbound';
 import { adminConversationId } from '../services/conversations';
 
@@ -51,8 +52,16 @@ export function readInput(event: InboundEvent): Input {
 export const DEV_MEDIA_PREFIX = 'devmedia_';
 export const devMediaKey = (id: string) => `dev-uploads/${id}`;
 
+// Photos, voice notes and files from the WhatsApp Web bridge (tools/wa-bridge/): the bridge POSTs the
+// bytes to /internal/media, so the message carries an R2 key rather than a Meta media id.
+export { BRIDGE_MEDIA_PREFIX, bridgeMediaKey } from '../services/bridge-media';
+
 // Downloads a photo, voice note or file the person sent.
 export async function fetchMedia(cfg: Config, deps: BotDeps, accessToken: string, mediaId: string): Promise<{ bytes: ArrayBuffer; mimeType: string }> {
+  if (mediaId.startsWith(BRIDGE_MEDIA_PREFIX)) {
+    if (!deps.images) throw new Error('MEDIA_LOOKUP_FAILED: no R2 binding');
+    return readBridgeMedia(deps.images, mediaId);
+  }
   if (mediaId.startsWith(DEV_MEDIA_PREFIX) && cfg.RELAY_ENV === 'development' && deps.images) {
     const obj = await deps.images.get(devMediaKey(mediaId));
     if (!obj) throw new Error('MEDIA_LOOKUP_FAILED: 404');

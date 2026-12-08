@@ -23,6 +23,9 @@ WhatsApp ◀── sendMessage ◀── bridgeSends (Firestore) ◀────
   routing apply unchanged.
 - **Buttons, lists and templates** don't exist on WhatsApp Web. The Worker renders them as numbered text
   (`toText`), and the bots already accept a typed number.
+- **Inbound media** (photos, voice notes, PDFs) is uploaded to the Worker's `/api/v1/internal/media`, which
+  stores it in R2 and returns a `bridgemedia_…` id; the bots read it from there instead of calling Graph.
+  That is what makes photo search, product photos, PDF menus and voice notes work over the bridge.
 
 ## Prerequisites
 
@@ -31,6 +34,7 @@ WhatsApp ◀── sendMessage ◀── bridgeSends (Firestore) ◀────
   below) and install with `PUPPETEER_SKIP_DOWNLOAD=true` to avoid a second browser download.
 - The Firebase service-account JSON the Worker uses.
 - The same `META_APP_SECRET` the Worker verifies webhooks with.
+- The Worker's `OPS_API_KEY`, so inbound photos, voice notes and PDFs can be uploaded (see below).
 
 ## 1. Configure the Worker
 
@@ -72,6 +76,7 @@ Then point the bridge at a browser if Puppeteer has none:
 ```powershell
 $env:BRIDGE_CHROME_PATH = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 $env:META_APP_SECRET = '<same value as the Worker>'
+$env:OPS_API_KEY = '<same value as the Worker>'
 ```
 
 ## 3. Register the shop number, then pair
@@ -91,13 +96,14 @@ once per number. Deleting a session folder un-pairs it.
 1. WhatsApp `hi` to the shop number → the shop bot's welcome should arrive in WhatsApp, and
    `bridge_sent` / `inbound_forwarded` lines appear in the bridge log.
 2. WhatsApp `hi` to the Relay number → the Admin Bot should start onboarding.
-3. Then the pilot scripts: signup, `add …`, a customer order, `TEST` mode.
+3. Send a product photo, then a voice note, then a PDF price list; each should log
+   `inbound_media_forwarded` and be understood (voice notes need `OPENAI_API_KEY` on the Worker).
+4. Then the pilot scripts: signup, `add …`, a customer order, `TEST` mode.
 
-## Known limits (v1)
+## Known limits
 
-- **Text only inbound.** Photos, voice notes, PDFs and locations are skipped with `inbound_media_skipped`:
-  Meta sends a media id the Worker fetches from Graph, and WhatsApp Web has no such endpoint. Phase 2:
-  upload the bytes to R2 through an ops-key endpoint and teach `downloadMedia` to read them.
+- **Not every message type.** Images, documents and voice notes are forwarded; video, stickers, locations
+  and contacts are skipped with `inbound_unsupported`. Files over 15 MB are refused.
 - **No owner echoes.** Replies the owner types in the WhatsApp app are not forwarded, so the takeover
   signal (`smb_message_echoes`) is missing; the bot may answer over the owner.
 - **No reactions, no template approval, no delivery/read diagnostics**, no Instagram (the bridge throws
@@ -108,6 +114,8 @@ once per number. Deleting a session folder un-pairs it.
   after the lease expires. Acceptable for a pilot; not for money.
 - **`bridgeSends` grows.** Sent rows are kept as an audit trail; clear old ones
   (`status == 'sent'`) with a scheduled job before they clutter the console.
+- **R2 grows too.** Inbound media is kept under `bridge-uploads/`; add an R2 lifecycle rule (or a small
+  cleanup job) if the pilot runs for long. A media upload whose webhook is rejected leaves an orphan there.
 
 ## Rolling back
 

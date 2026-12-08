@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node src/index.mjs",
     "seed": "node src/seed.mjs",
-    "dry-run": "node src/index.mjs --dry-run"
+    "dry-run": "node src/index.mjs --dry-run",
+    "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",

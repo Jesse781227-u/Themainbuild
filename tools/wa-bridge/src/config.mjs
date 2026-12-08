@@ -25,6 +25,10 @@ export function loadConfig(env = process.env) {
   const secret = env.META_APP_SECRET;
   if (!secret) throw new Error('META_APP_SECRET is not set. It must be the same value the Worker verifies webhooks with.');
 
+  // Inbound photos, voice notes and PDFs are uploaded to the Worker, which needs the ops key.
+  const opsKey = env.OPS_API_KEY;
+  if (!opsKey) throw new Error('OPS_API_KEY is not set. It must match the Worker\'s OPS_API_KEY so the bridge can upload inbound media.');
+
   const sessions = (Array.isArray(raw.sessions) ? raw.sessions : []).filter(s => s && s.id && s.phoneNumberId);
   if (!sessions.length) throw new Error('sessions.json needs at least one session with an id and a phoneNumberId.');
 
@@ -43,6 +47,7 @@ export function loadConfig(env = process.env) {
     apiUrl,
     credentialsPath: resolvedCredentials,
     secret,
+    opsKey,
     sessions,
     headless: env.BRIDGE_HEADLESS !== 'false',
     chromePath: env.BRIDGE_CHROME_PATH || undefined,

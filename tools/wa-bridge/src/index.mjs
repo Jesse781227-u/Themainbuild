@@ -62,7 +62,7 @@ async function sessionsFromConfig(cfg) {
       stops.push(stop);
     });
 
-    wireInbound({ client, session, apiUrl: cfg.apiUrl, secret: cfg.secret, log });
+    wireInbound({ client, session, apiUrl: cfg.apiUrl, secret: cfg.secret, opsKey: cfg.opsKey, log });
 
     log('info', 'session_starting', { session: session.id, phoneNumberId: session.phoneNumberId, dataPath: path.relative(ROOT, session.dataPath) });
     client.initialize().catch(e => log('error', 'initialize_failed', { session: session.id, error: String(e?.message ?? e) }));

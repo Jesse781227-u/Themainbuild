@@ -4,7 +4,10 @@
 //   POST /api/v1/internal/payouts/:id        { "status": "paid", "reference": "..." } or { "status": "failed", "reason": "..." }
 //   POST /api/v1/internal/kyc/:businessId    { "status": "verified" } or { "status": "rejected", "reason": "..." }
 // The owner is told on WhatsApp either way. A failed payout goes back into the wallet.
+//   POST /api/v1/internal/media              { "data": "<base64>", "mimeType": "image/jpeg", "filename": "..." } → { id }
+//                                            (tools/wa-bridge/ uploads inbound photos, voice notes and PDFs here)
 import { Hono } from 'hono';
+import { storeBridgeMedia } from '../services/bridge-media';
 import { submitShopTemplates } from '../services/go-live';
 import { z } from 'zod';
 import { getConfig } from '../config';
@@ -17,6 +20,10 @@ import type { Business } from '../domain/business';
 import { adminConversationId } from '../services/conversations';
 import { enqueue } from '../services/queue';
 import { bankLine, getKyc, kycDetails, settlePayout, type Payout } from '../services/wallet';
+
+// Media from the WhatsApp Web bridge (tools/wa-bridge/): WhatsApp Web hands it the bytes, so it uploads
+// them here and the webhook carries an R2 key. Same limits as the dev chat upload.
+const mediaBody = z.object({ data: z.string().min(1), mimeType: z.string().min(3).max(100), filename: z.string().max(200).optional() });
 
 const payoutBody = z.union([
   z.object({ status: z.literal('paid'), reference: z.string().trim().max(120).optional() }),
@@ -97,6 +104,23 @@ export function internalRoutes(deps: { fetch?: typeof fetch } = {}) {
     }
     log('info', 'kyc_reviewed', { businessId, status: body.data.status });
     return c.json({ success: true, status: body.data.status });
+  });
+
+  // A photo, voice note or PDF the bridge received. Stored in R2; the caller puts `id` in the webhook
+  // payload's media object, and fetchMedia() reads it back from the same bucket.
+  r.post('/media', async c => {
+    const body = mediaBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send {"data": "<base64>", "mimeType": "image/jpeg", "filename": "..."}.' } }, 400);
+    if (!c.env.PRODUCT_IMAGES) return c.json({ success: false, error: { code: 'NO_STORAGE', message: 'The R2 binding is missing.' } }, 500);
+    const bytes = Buffer.from(body.data.data, 'base64');
+    const stored = await storeBridgeMedia(c.env.PRODUCT_IMAGES, body.data.mimeType, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    if ('error' in stored) {
+      const status = stored.error === 'UNSUPPORTED_TYPE' ? 415 : stored.error === 'FILE_TOO_BIG' ? 413 : 400;
+      const message = stored.error === 'UNSUPPORTED_TYPE' ? `Unsupported media type ${stored.mimeType ?? body.data.mimeType}.` : stored.error === 'FILE_TOO_BIG' ? 'Files up to 15 MB.' : 'The file is empty.';
+      return c.json({ success: false, error: { code: stored.error, message } }, status);
+    }
+    log('info', 'bridge_media_uploaded', { id: stored.id, mimeType: stored.mimeType, bytes: stored.bytes });
+    return c.json({ success: true, id: stored.id, bytes: stored.bytes });
   });
 
   return r;
