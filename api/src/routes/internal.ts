@@ -6,6 +6,9 @@
 // The owner is told on WhatsApp either way. A failed payout goes back into the wallet.
 //   POST /api/v1/internal/media              { "data": "<base64>", "mimeType": "image/jpeg", "filename": "..." } → { id }
 //                                            (tools/wa-bridge/ uploads inbound photos, voice notes and PDFs here)
+//   POST /api/v1/internal/connect/:businessId { "phoneNumberId": "...", "wabaId": "...", "accessToken": "..." }
+//   DELETE /api/v1/internal/connect/:businessId
+//                                            connecting a shop's own number without Embedded Signup
 import { Hono } from 'hono';
 import { storeBridgeMedia } from '../services/bridge-media';
 import { submitShopTemplates } from '../services/go-live';
@@ -20,10 +23,20 @@ import type { Business } from '../domain/business';
 import { adminConversationId } from '../services/conversations';
 import { enqueue } from '../services/queue';
 import { bankLine, getKyc, kycDetails, settlePayout, type Payout } from '../services/wallet';
+import { removeWhatsAppConnection, saveWhatsAppConnection } from '../services/whatsapp';
 
 // Media from the WhatsApp Web bridge (tools/wa-bridge/): WhatsApp Web hands it the bytes, so it uploads
 // them here and the webhook carries an R2 key. Same limits as the dev chat upload.
 const mediaBody = z.object({ data: z.string().min(1), mimeType: z.string().min(3).max(100), filename: z.string().max(200).optional() });
+
+// Connecting a shop's own number without Embedded Signup (pilot onboarding, and break-glass later):
+// the operator reads the ids and a System User token from Meta and hands them over once.
+const connectBody = z.object({
+  phoneNumberId: z.string().trim().min(3).max(64),
+  wabaId: z.string().trim().min(3).max(64).optional(),
+  accessToken: z.string().min(10).max(4096),
+  verify: z.boolean().optional(),   // default true: ask Meta whether the token can read the number
+});
 
 const payoutBody = z.union([
   z.object({ status: z.literal('paid'), reference: z.string().trim().max(120).optional() }),
@@ -121,6 +134,62 @@ export function internalRoutes(deps: { fetch?: typeof fetch } = {}) {
     }
     log('info', 'bridge_media_uploaded', { id: stored.id, mimeType: stored.mimeType, bytes: stored.bytes });
     return c.json({ success: true, id: stored.id, bytes: stored.bytes });
+  });
+
+  // Connect a shop's own WhatsApp number from ids and a System User token, without Embedded Signup.
+  // Writes exactly what the signup flow writes, so routing, sending and webhooks all work unchanged.
+  r.post('/connect/:businessId', async c => {
+    const businessId = c.req.param('businessId');
+    const body = connectBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send {"phoneNumberId":"...","wabaId":"...","accessToken":"..."}.' } }, 400);
+    const { phoneNumberId, wabaId, accessToken } = body.data;
+    const db = getDb(c.env);
+    const cfg = getConfig(c.env);
+    const business = (await db.get(db.doc(C.businesses, businessId))) as { id?: string } | null;
+    if (!business) return c.json({ success: false, error: { code: 'NOT_FOUND', message: 'No such shop.' } }, 404);
+
+    // One number, one shop: refuse a number another shop already owns.
+    const claimed = await db.get(db.doc(C.channelAccounts, `whatsapp_${phoneNumberId}`));
+    if (claimed?.businessId && String(claimed.businessId) !== businessId) {
+      return c.json({ success: false, error: { code: 'NUMBER_IN_USE', message: 'That number is already connected to another shop.' } }, 409);
+    }
+
+    type MetaNumber = { display_phone_number?: string; verified_name?: string };
+    let meta: MetaNumber | null = null;
+    if (body.data.verify !== false) {
+      const doFetch = internalFetch ?? fetch;
+      const res = await doFetch(`https://graph.facebook.com/${cfg.META_GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number,verified_name`, {
+        headers: { authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) {
+        const detail = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+        return c.json({ success: false, error: { code: 'META_TOKEN_REJECTED', message: `Meta refused the token for that number (${res.status}${detail.error?.message ? `: ${detail.error.message}` : ''}).` } }, 400);
+      }
+      meta = (await res.json().catch(() => null)) as MetaNumber | null;
+    }
+
+    // Re-connecting a shop with a different number must not leave the old number routed to it.
+    const previous = await db.get(db.doc(C.whatsappConnections, businessId));
+    const previousId = previous?.phoneNumberId ? String(previous.phoneNumberId) : null;
+    if (previousId && previousId !== phoneNumberId) await db.delete(db.doc(C.channelAccounts, `whatsapp_${previousId}`));
+
+    await saveWhatsAppConnection(db, cfg, { businessId, wabaId: wabaId ?? '', phoneNumberId, accessToken });
+    log('info', 'whatsapp_connected_by_hand', { businessId, phoneNumberId, verified: Boolean(meta) });
+    return c.json({
+      success: true, businessId, phoneNumberId,
+      displayPhoneNumber: meta?.display_phone_number ?? null,
+      verifiedName: meta?.verified_name ?? null,
+    });
+  });
+
+  // Disconnect a shop's number (undo the above, or take a shop off the pilot).
+  r.delete('/connect/:businessId', async c => {
+    const businessId = c.req.param('businessId');
+    const db = getDb(c.env);
+    const { phoneNumberId } = await removeWhatsAppConnection(db, businessId);
+    if (!phoneNumberId) return c.json({ success: false, error: { code: 'NOT_FOUND', message: 'That shop has no WhatsApp number connected.' } }, 404);
+    log('info', 'whatsapp_disconnected_by_hand', { businessId, phoneNumberId });
+    return c.json({ success: true, businessId, phoneNumberId });
   });
 
   return r;

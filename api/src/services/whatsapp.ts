@@ -14,6 +14,18 @@ export async function saveWhatsAppConnection(db: Firestore, cfg: Config, v: { bu
   await batch.commit();
 }
 
+// Disconnecting by hand (the ops endpoint, or a shop leaving the pilot): forget the token and the
+// number → business mapping, so an inbound webhook from that number stops routing to the shop.
+export async function removeWhatsAppConnection(db: Firestore, businessId: string) {
+  const existing = await db.get(db.doc(C.whatsappConnections, businessId));
+  const phoneNumberId = existing?.phoneNumberId ? String(existing.phoneNumberId) : null;
+  const batch = db.batch();
+  batch.delete(db.doc(C.whatsappConnections, businessId));
+  if (phoneNumberId) batch.delete(db.doc(C.channelAccounts, `whatsapp_${phoneNumberId}`));
+  await batch.commit();
+  return { phoneNumberId };
+}
+
 export async function getWhatsAppConnection(db: Firestore, businessId: string) {
   const d = await db.get(db.doc(C.whatsappConnections, businessId));
   if (!d) return null;

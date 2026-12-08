@@ -83,6 +83,11 @@ Secrets are set with `npx wrangler secret put <NAME> --env <env>`, never committ
 
 It also refuses `FIRESTORE_EMULATOR_HOST` outside development. Development, staging and production use separate Firebase projects, Workers environments and provider credentials.
 
+**Connecting a shop's number without Embedded Signup** (pilot onboarding, or break-glass): the ops-key
+endpoint in [docs/connect-a-number.md](docs/connect-a-number.md) takes the `phoneNumberId`, WABA id and a
+System User token, checks them against Meta, and writes the same rows signup writes. `DELETE` on the same
+path disconnects. Nothing in the bots changes.
+
 ## Tracker
 
 `npm run dev` also serves the one-week tracker at http://localhost:4700 (or `npm run tracker` on its own) ([tools/mvp-tracker/tasks.mjs](tools/mvp-tracker/tasks.mjs)).
