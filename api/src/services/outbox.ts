@@ -34,7 +34,7 @@ export async function processOutbox(db: Firestore, cfg: Config, transport: Trans
     // A customer who last talked to this shop inside the Relay chat gets order news there (receipt,
     // ready, out for delivery). Marketing always comes from the shop's own number.
     const viaRelay = claimed.audience === 'customer' && !MARKETING.has(claimed.kind) && ((await db.get(db.doc(C.conversations, claimed.conversationId)))?.via === 'relay');
-    const from = claimed.audience === 'owner' ? { adminBot: true as const } : viaRelay ? { shopperBot: true as const } : { businessId: claimed.businessId };
+    const from = claimed.audience === 'owner' ? { adminBot: true as const } : viaRelay || claimed.audience === 'shopper' ? { shopperBot: true as const } : { businessId: claimed.businessId };
     const base = { from, conversationId: claimed.conversationId, to: claimed.to, now };
     let messageId: string;
     let viaTemplate = false;
@@ -58,11 +58,11 @@ export async function processOutbox(db: Firestore, cfg: Config, transport: Trans
       ({ messageId } = await send(db, cfg, transport, { ...base, content }));
     } catch (e) {
       // Relay's number has no approved templates of the shop's: outside the window it waits.
-      if (!(e instanceof WindowClosedError) || !claimed.template || claimed.channel !== 'whatsapp' || viaRelay) throw e;
+      if (!(e instanceof WindowClosedError) || !claimed.template || claimed.channel !== 'whatsapp' || viaRelay || claimed.audience === 'shopper') throw e;
       // Outside the window: the approved template (Y11) carries the same information.
       const t = claimed.template;
-      const name = { daily_summary: cfg.DAILY_SUMMARY_TEMPLATE, broadcast: cfg.BROADCAST_TEMPLATE, receipt: cfg.RECEIPT_TEMPLATE }[t.key];
-      ({ messageId } = await send(db, cfg, transport, { ...base, content: { type: 'template', name, language: cfg.TEMPLATE_LANGUAGE, components: [{ type: 'body', parameters: t.params.map(text => ({ type: 'text', text: text.slice(0, 1000) })) }] } }));
+      const name = { daily_summary: cfg.DAILY_SUMMARY_TEMPLATE, broadcast: cfg.BROADCAST_TEMPLATE, receipt: cfg.RECEIPT_TEMPLATE, buyer_request: cfg.BUYER_REQUEST_TEMPLATE }[t.key];
+      ({ messageId } = await send(db, cfg, transport, { ...base, content: { type: 'template', name, language: cfg.TEMPLATE_LANGUAGE, components: [{ type: 'body', parameters: t.params.map(text => ({ type: 'text', text: text.slice(0, 1000) })) }, ...(t.payloads ?? []).map((payload, index) => ({ type: 'button', sub_type: 'quick_reply', index: String(index), parameters: [{ type: 'payload', payload }] }))] } }));
       viaTemplate = true;
     }
     await db.update(db.doc(C.outbox, id), { status: 'sent', leaseUntil: null, sentAt: new Date().toISOString(), providerMessageId: messageId, viaTemplate });

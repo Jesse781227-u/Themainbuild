@@ -84,6 +84,7 @@ const schema = z.object({
   DAILY_SUMMARY_TEMPLATE: z.string().default('relay_daily_summary'),
   BROADCAST_TEMPLATE: z.string().default('relay_shop_update'),
   RECEIPT_TEMPLATE: z.string().default('relay_payment_receipt'),
+  BUYER_REQUEST_TEMPLATE: z.string().default('relay_buyer_request'),
   // TODO(jesse): Meta's per-message price for marketing templates to Nigerian numbers, in kobo,
   // and who pays it (Terms placeholder). Broadcasts are refused until this is set.
   MARKETING_MESSAGE_COST_KOBO: z.coerce.number().int().positive().optional().or(z.literal('').transform(() => undefined)),

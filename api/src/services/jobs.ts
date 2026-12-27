@@ -17,6 +17,7 @@ import { dueCampaignReports } from './reach-results';
 import { refreshSegments } from './segments';
 import { activeShops } from './active-shops';
 import { forgetOldChats } from '../bots/agent-memory';
+import { askFollowUps } from './asks';
 import { afterDelivery, dailyReach, weeklySummaries } from './reach-triggers';
 
 export const CRON_EVERY_MINUTE = '* * * * *';
@@ -59,7 +60,9 @@ export async function runScheduled(event: ScheduledEventLike, env: Env) {
   const reachReports = await dueCampaignReports(db, now);
   // Customers waiting for the owner: reminders at 10 and 30 minutes, the chat back at 45.
   const handovers = await handoverSweep(db, now).catch(e => { log('warn', 'handover_sweep_failed', { error: String(e instanceof Error ? e.message : e).slice(0, 120) }); return [] as string[]; });
-  await enqueue(env, [...events.map(eventId => ({ kind: 'inbound' as const, eventId })), ...[...outbox, ...reminders, ...statusReports, ...reachIds, ...reachReports, ...handovers].map(messageId => ({ kind: 'outbox' as const, messageId }))]);
+  // Shoppers whose request no seller has said yes to after three hours.
+  const askNews = await askFollowUps(db, now).catch(e => { log('warn', 'ask_follow_ups_failed', { error: String(e instanceof Error ? e.message : e).slice(0, 120) }); return [] as string[]; });
+  await enqueue(env, [...events.map(eventId => ({ kind: 'inbound' as const, eventId })), ...[...outbox, ...reminders, ...statusReports, ...reachIds, ...reachReports, ...handovers, ...askNews].map(messageId => ({ kind: 'outbox' as const, messageId }))]);
   if (released || events.length || outbox.length) log('info', 'sweep', { released, requeuedEvents: events.length, requeuedOutbox: outbox.length });
   return { released, requeuedEvents: events.length, requeuedOutbox: outbox.length };
 }

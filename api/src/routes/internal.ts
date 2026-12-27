@@ -9,7 +9,9 @@
 //   POST /api/v1/internal/connect/:businessId { "phoneNumberId": "...", "wabaId": "...", "accessToken": "..." }
 //   DELETE /api/v1/internal/connect/:businessId
 //                                            connecting a shop's own number without Embedded Signup
+//   GET  /api/v1/internal/shoppers?days=30   finding and buying: requests, filled, paid, came back
 import { Hono } from 'hono';
+import { shopperStats } from '../services/shopper-stats';
 import { storeBridgeMedia } from '../services/bridge-media';
 import { submitShopTemplates } from '../services/go-live';
 import { z } from 'zod';
@@ -90,6 +92,12 @@ export function internalRoutes(deps: { fetch?: typeof fetch } = {}) {
     }
     log('info', 'payout_settled', { businessId: existing.businessId, payoutId: id, status: p.status });
     return c.json({ success: true, payout: p });
+  });
+
+  // How finding and buying is going (services/shopper-stats.ts). Totals only, no phone numbers.
+  r.get('/shoppers', async c => {
+    const days = Math.min(365, Math.max(1, Math.floor(Number(c.req.query('days'))) || 30));
+    return c.json({ success: true, stats: await shopperStats(getDb(c.env), days) });
   });
 
   // Send (or resend) a shop's marketing templates to Meta for review.

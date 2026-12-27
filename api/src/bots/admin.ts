@@ -37,6 +37,7 @@ import { react, showTyping, slowJob } from '../services/presence';
 import { getOwner, switchShop } from '../services/owners';
 import { exitTest, runTest, startTest, TEST_EXIT, TEST_START } from './test-mode';
 import { handleSettings } from './settings';
+import { handleAskInput, type AskDraft } from './asks';
 import { handleShops } from './shops';
 import { matchButton, type ButtonOption } from './button-words';
 
@@ -100,6 +101,13 @@ export async function handleAdmin(ctx: AdminContext, deps: BotDeps) {
     if (imageUrl === undefined) imageUrl = business && input.imageId ? await storeImage(ctx, deps, business, input.imageId) : null;
     return imageUrl;
   };
+
+  // ── A buyer's request ("Do you have it?"): yes / no, then a photo and a price (bots/asks.ts) ──
+  const askDraft = (conv as { askDraft?: AskDraft | null }).askDraft ?? null;
+  if (askDraft || choiceId?.startsWith('ask:')) {
+    const done = await handleAskInput({ db, cfg, deps, convRef, ownerPhone: ctx.ownerPhone, draft: askDraft, choiceId, text, hasImage: !!input.imageId, isCommand, reply, photo: b => storeImage(ctx, deps, b, input.imageId!) });
+    if (done) return;
+  }
 
   // ── CALL: a real person, at any point ──
   const ob = normalise(conv.onboarding);
@@ -165,15 +173,15 @@ export async function handleAdmin(ctx: AdminContext, deps: BotDeps) {
   const actionCtx = { ...toolBase, admin: ctx, reply, setAwaiting };
 
   // ── Navigation first: MENU / CANCEL / BACK, and taps that leave a half-done task behind ──
-  const c0 = conv as AdminConversation & { awaitingAt?: string | null; zoneDraft?: unknown; hoursDraft?: unknown; kycDraft?: unknown; reachDraft?: unknown };
+  const c0 = conv as AdminConversation & { awaitingAt?: string | null; zoneDraft?: unknown; hoursDraft?: unknown; kycDraft?: unknown; reachDraft?: unknown; askDraft?: unknown };
   // A question nobody answered for 10 minutes is dropped; the message is handled normally.
   if (state.awaiting && (!c0.awaitingAt || Date.now() - new Date(c0.awaitingAt).getTime() > CONFIRM_MINUTES * 60_000)) {
     state.awaiting = null;
     await db.set(convRef, { awaiting: null, awaitingAt: null }, { merge: true });
   }
-  const pendingNow = !!(state.awaiting || c0.pendingAction || c0.zoneDraft || c0.hoursDraft || c0.kycDraft || c0.reachDraft || state.productDraft || state.editingProductId || state.importDraft);
+  const pendingNow = !!(state.awaiting || c0.pendingAction || c0.zoneDraft || c0.hoursDraft || c0.kycDraft || c0.reachDraft || c0.askDraft || state.productDraft || state.editingProductId || state.importDraft);
   const clearPending = async (keep: string[] = []) => {
-    const patch: Record<string, null> = { awaiting: null, awaitingAt: null, pendingAction: null, zoneDraft: null, hoursDraft: null, kycDraft: null, reachDraft: null, productDraft: null, editingProductId: null, importDraft: null };
+    const patch: Record<string, null> = { awaiting: null, awaitingAt: null, pendingAction: null, zoneDraft: null, hoursDraft: null, kycDraft: null, reachDraft: null, askDraft: null, productDraft: null, editingProductId: null, importDraft: null };
     for (const k of keep) delete patch[k];
     Object.assign(c0, patch);
     state.awaiting = null; if (!keep.includes('productDraft')) state.productDraft = null; state.editingProductId = null; state.importDraft = null;

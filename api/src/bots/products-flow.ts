@@ -41,7 +41,7 @@ export function parseProduct(text: string): { name: string; priceKobo: number; s
 }
 
 // New options for a product, keeping the stock and price already set for a size/colour it had.
-function variantsFrom(options: OptionList[], old: Variant[] | null | undefined): Variant[] {
+export function variantsFrom(options: OptionList[], old: Variant[] | null | undefined): Variant[] {
   return makeVariants(options).map(v => { const was = old?.find(o => o.label.toLowerCase() === v.label.toLowerCase()); return was ? { ...v, stock: was.stock, priceKobo: was.priceKobo } : v; });
 }
 const optionsOf = (p: Pick<Product, 'variants' | 'optionNames'>): OptionList[] => (p.optionNames ?? []).map(name => ({ name, values: [...new Set((p.variants ?? []).map(v => v.options[name]).filter(Boolean))] }));

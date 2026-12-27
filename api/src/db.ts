@@ -62,6 +62,9 @@ export const C = {
   templateStatus: 'templateStatus',
   offerCodes: 'offerCodes',             // Smart Reach: personal single-use codes     // Smart Reach: each marketing template's approval, per shop         // free service messages sent per shop number per month
   shoppers: 'shoppers',                 // id: shopper E.164 → their area, for the shoppers' number (bots/shopper.ts)
+  asks: 'asks',                         // a shopper's request sent to sellers, when nothing listed matches (services/asks.ts)
+  askSellers: 'askSellers',             // one per seller asked: asked, offered or declined
+  shopperEvents: 'shopperEvents',       // searches and Buy taps on the shoppers' number (services/shopper-stats.ts)
   wallets: 'wallets',                   // each shop's balance (Relay holds it until withdrawn)
   payouts: 'payouts',                   // withdrawals to the owner's bank account
   kyc: 'kyc',                           // bank details + BVN (encrypted), verified once before the first withdrawal           // Status posts Relay prepared for an owner: picture, caption, who to mention, results
