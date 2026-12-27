@@ -16,7 +16,7 @@ const metaOk = (name: string, phone: string) => (async () => new Response(JSON.s
 const metaRejects = (async () => new Response(JSON.stringify({ error: { message: 'Invalid OAuth access token.' } }), { status: 401 })) as unknown as typeof fetch;
 
 const connect = (businessId: string, body: unknown, fetchImpl?: typeof fetch, headers: Record<string, string> = AUTH) =>
-  api('POST', `/api/v1/internal/connect/${businessId}`, { body, headers, fetch: fetchImpl });
+  api('POST', `/api/v1/internal/connect/${businessId}`, { body, headers, env, fetch: fetchImpl });
 
 const connection = async (businessId: string) => (await db.get(db.doc('whatsappConnections', businessId))) as { phoneNumberId?: string; wabaId?: string; status?: string; accessTokenEncrypted?: string } | null;
 const account = async (phoneNumberId: string) => (await db.get(db.doc('channelAccounts', `whatsapp_${phoneNumberId}`))) as { businessId?: string } | null;
@@ -79,8 +79,8 @@ test('connect: re-connecting with a new number stops routing the old one', async
 });
 
 test('disconnect: removes the token and the routing, and says when there is nothing to remove', async () => {
-  assert.equal((await api('DELETE', '/api/v1/internal/connect/biz-a', { headers: AUTH })).status, 200);
+  assert.equal((await api('DELETE', '/api/v1/internal/connect/biz-a', { headers: AUTH, env })).status, 200);
   assert.equal(await connection('biz-a'), null);
   assert.equal(await account('pn-a2'), null);
-  assert.equal((await api('DELETE', '/api/v1/internal/connect/biz-a', { headers: AUTH })).status, 404);
+  assert.equal((await api('DELETE', '/api/v1/internal/connect/biz-a', { headers: AUTH, env })).status, 404);
 });

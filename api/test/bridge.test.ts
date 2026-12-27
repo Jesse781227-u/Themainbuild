@@ -3,6 +3,7 @@
 // routing, idempotency) is untouched.
 import { clearFirestore, db, testEnv, seed } from './helpers';
 import { getConfig } from '../src/config';
+import { routeAll, type ReachCustomer } from '../src/services/reach';
 import { bridgeTransport, resolveSender, send, templateText, WindowClosedError } from '../src/services/channel';
 import { C } from '../src/db';
 import { before, test } from 'node:test';
@@ -82,4 +83,12 @@ test('bridge: the admin bot sends with no Meta token', async () => {
 test('bridge: Instagram DMs need the Meta API and say so', async () => {
   const transport = bridgeTransport(db);
   await assert.rejects(transport.sendInstagram({ igAccountId: 'ig-1', accessToken: '' }, 'igsid-1', 'price?'), /BRIDGE_INSTAGRAM_UNSUPPORTED/);
+});
+
+test('bridge: Smart Reach never costs the owner anything, and only writes in open chats', () => {
+  const now = new Date('2026-12-28T11:00:00.000Z'); // noon in Lagos
+  const customer = (id: string) => ({ id, name: 'Ada', phone: '+2348050000001', channel: 'whatsapp', marketingOptIn: true, orderCount: 0 }) as unknown as ReachCustomer;
+  const plan = (mode: 'bridge' | 'live') => routeAll([customer('open'), customer('quiet')], new Map([['open', now.toISOString()], ['quiet', '2026-12-01T11:00:00.000Z']]), { cfg: getConfig(testEnv({ META_SEND_MODE: mode })), usedService: 1000, now, paidOk: true });
+  assert.deepEqual(plan('bridge').map(d => [d.route, d.cost]), [['open', 0], [null, 0]]);
+  assert.ok(plan('live').every(d => d.route === 'paid_template' && d.cost > 0), 'on the Cloud API both would be paid');
 });

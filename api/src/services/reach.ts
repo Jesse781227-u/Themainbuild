@@ -104,7 +104,10 @@ export function routeAll(customers: ReachCustomer[], lastInbound: Map<string, st
   const r = messagingRules(opts.cfg);
   const now = opts.now ?? new Date();
   const quiet = inQuietHours(r, now);
-  let allowance = Math.max(0, r.serviceFreePerMonth - opts.usedService);
+  // WhatsApp Web (META_SEND_MODE=bridge) has no Meta bill: no monthly allowance to run out of, and no
+  // paid route, so an owner is never charged for a message. Open chats only, as before.
+  const web = opts.cfg.META_SEND_MODE === 'bridge';
+  let allowance = web ? Infinity : Math.max(0, r.serviceFreePerMonth - opts.usedService);
   let ownerRoom = r.ownerBatch;
   return customers.map(c => {
     const base = { customerId: c.id, name: c.name?.trim() || 'A customer', phone: c.phone, cost: 0 };
@@ -140,7 +143,7 @@ export function routeAll(customers: ReachCustomer[], lastInbound: Map<string, st
       return { ...base, route: 'owner_sent' as const };
     }
     // Paid template: approved for this shop, a clear yes from the customer, at Meta's price.
-    if (opts.paidOk && (c.channel ?? 'whatsapp') === 'whatsapp' && c.phone && explicitOptIn(c)) return { ...base, route: 'paid_template' as const, cost: r.koboPer.marketing, queuedUntil: quiet ? quietEnds(r, now).toISOString() : null };
+    if (opts.paidOk && !web && (c.channel ?? 'whatsapp') === 'whatsapp' && c.phone && explicitOptIn(c)) return { ...base, route: 'paid_template' as const, cost: r.koboPer.marketing, queuedUntil: quiet ? quietEnds(r, now).toISOString() : null };
     return { ...base, route: null, skip: 'unreachable' as const };
   });
 }

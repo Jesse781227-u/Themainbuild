@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const OPS = '0123456789abcdef0123456789abcdef';
+const AUTH = { authorization: `Bearer ${OPS}` };
 const files = new Map<string, { bytes: ArrayBuffer; type: string }>();
 const bucket = {
   async get(key: string) {
@@ -24,7 +25,7 @@ const deps = { images: bucket } as unknown as BotDeps;
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001', 'hex');
 
 test('bridge media: the ops upload endpoint stores the file in R2 and returns an id', async () => {
-  const res = await api('POST', '/api/v1/internal/media', { body: { data: PNG.toString('base64'), mimeType: 'image/png', filename: 'photo.png' }, env });
+  const res = await api('POST', '/api/v1/internal/media', { body: { data: PNG.toString('base64'), mimeType: 'image/png', filename: 'photo.png' }, env, headers: AUTH });
   assert.equal(res.status, 200);
   assert.match(res.body.id, new RegExp(`^${BRIDGE_MEDIA_PREFIX}[a-f0-9]{32}$`));
   const stored = files.get(bridgeMediaKey(res.body.id));
@@ -49,7 +50,7 @@ test('bridge media: the ops key is required, and wrong keys get nothing', async 
 });
 
 test('bridge media: pictures, voice notes and documents are allowed, executables are not', async () => {
-  const upload = (mimeType: string) => api('POST', '/api/v1/internal/media', { body: { data: PNG.toString('base64'), mimeType }, env });
+  const upload = (mimeType: string) => api('POST', '/api/v1/internal/media', { body: { data: PNG.toString('base64'), mimeType }, env, headers: AUTH });
   assert.equal((await upload('audio/ogg')).status, 200);
   assert.equal((await upload('application/pdf')).status, 200);
   assert.equal((await upload('text/csv')).status, 200, 'a spreadsheet exported as CSV');
