@@ -1,4 +1,5 @@
-// The opening, Smart Reach, Status posts, shopper search and "no website" sections.
+// The opening (finding and buying), asking sellers, the seller side, Smart Reach, Status posts and
+// "no website". Buyers come first since 27 Dec 2026: finding and buying is the main product.
 // Photos in /public/photos come from Wikimedia Commons (see public/photos/CREDITS.md); the blue and
 // mustard dresses are recoloured copies of the cowrie print dress, to show "other colours".
 import { AnimatePresence, motion, useInView } from 'framer-motion';
@@ -29,7 +30,7 @@ function useScene(times: number[], hold = 4000) {
 }
 
 
-// ── Opening: a phone at night, filling with customers, and Relay answering every one ──
+// ── A seller's night: customers writing, and Relay answering every one ──
 const NIGHT: { who: string; ask: string; done: string; t: string; fresh?: boolean }[] = [
   { who: 'Bisi', ask: 'how much is the cowrie gown?', done: 'Relay replied. Paid ₦23,500 ✓', t: '23:41' },
   { who: 'Zainab', ask: 'found you on Relay. you deliver to Surulere?', done: 'New buyer. Paid ₦27,000 ✓', t: '23:58', fresh: true },
@@ -57,28 +58,6 @@ function Night() {
         ))}
       </AnimatePresence>
     </div>
-  );
-}
-
-export function Opening() {
-  return (
-    <section className="hx" id="top">
-      <div className="wrap hx-in">
-        <h1 className="hx-h1">
-          <motion.span className="hx-a" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, ease }}>Reach more <em>buyers.</em></motion.span>
-          <motion.span className="hx-b" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.2, ease }}>Keep selling while you’re <em>closed.</em></motion.span>
-        </h1>
-        <motion.div className="hx-side" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.6, duration: 0.8 }}>
-          <p>Customers message you at 2am and you’re asleep. By morning, they’ve bought from someone else.</p>
-          <p>Relay answers every chat and takes the payment for you. It also puts your products in front of new buyers.</p>
-          <div className="op-cta">
-            <a className="btn btn-lime" href={company.ctaHref}>Open my shop free</a>
-            <a className="link light" href="#day">See a day of orders ↓</a>
-          </div>
-        </motion.div>
-        <motion.div className="hx-feed" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4, duration: 0.8 }}><Night /></motion.div>
-      </div>
-    </section>
   );
 }
 
@@ -291,18 +270,111 @@ function ShopperPhone() {
     </div>
   );
 }
-export function Found() {
+// ── Opening: send a photo, find who sells it, buy it in the chat ──
+export function Opening() {
   return (
-    <section className="found" id="found">
-      <div className="wrap fd-in">
-        <div className="fd-copy">
-          <h2>New buyers find you on <em>Relay</em>.</h2>
-          <p>Your Status only reaches people who already have your number.</p>
-          <p>Shoppers send Relay a photo of what they want and say where they are. Relay shows them the same item, other colours and look-alikes from shops nearby, with prices.</p>
-          <p>They swipe, tap Buy on yours and pay right there in the chat. The order comes to you like any other. Being listed is free.</p>
-          <p className="fd-small">Rather not be listed? Send <b>SEARCH OFF</b>.</p>
+    <section className="hx" id="top">
+      <div className="wrap hb-in">
+        <div className="hb-copy">
+          <motion.h1 initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, ease }}>Saw something you like? Relay finds who <em>sells it.</em></motion.h1>
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4, duration: 0.8 }}>
+            <p>You message five vendors to ask “how much?” Two reply tomorrow. The rest don’t have it.</p>
+            <p>Send Relay a photo on WhatsApp instead. You see who has it near you and the price, then buy it in the same chat.</p>
+            <div className="op-cta">
+              <a className="btn btn-lime" href={company.shopHref}>Find something</a>
+              <a className="link light" href="#sell">I sell on WhatsApp ↓</a>
+            </div>
+          </motion.div>
         </div>
-        <div className="fd-phone"><Phone device="android" maxWidth={300} label="A shopper sends Relay a photo of a dress, taps Buy and pays in the same chat"><ShopperPhone /></Phone></div>
+        <motion.div className="hb-phone" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, duration: 0.9, ease }}>
+          <Phone device="android" maxWidth={300} label="A shopper sends Relay a photo of a dress, taps Buy and pays in the same chat"><ShopperPhone /></Phone>
+        </motion.div>
+      </div>
+    </section>
+  );
+}
+
+// ── Nobody has it listed: Relay asks the sellers (api/src/services/asks.ts). One scene, two phones ──
+function Bubble({ side, img, time, children }: { side: 'in' | 'out'; img: string; time: string; children: ReactNode }) {
+  return (
+    <motion.div className={`row ${side} gap`} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
+      <div className={`bubble ${side} tail media pic`}><div className="art"><img src={img} alt="" /></div><span className="txt">{children}</span><span className="meta">{time}{side === 'out' && <Ticks read />}</span></div>
+    </motion.div>
+  );
+}
+function AskPhone({ device, time, subtitle, typing, children }: { device: 'iphone' | 'android'; time: string; subtitle: string; typing: boolean; children: ReactNode }) {
+  return (
+    <div className="sp">
+      <div className={`wa wa-${device}`}>
+        <StatusBar device={device} time={time} />
+        <Header s={{ device, title: 'Relay', subtitle, avatar: <img src="/logo.png" alt="" /> }} typing={typing} />
+        <div className="body"><div className="wallpaper" /><div className="stack"><div className="chip">Today</div>{children}</div></div>
+        <Composer device={device} />
+      </div>
+    </div>
+  );
+}
+export function Asking() {
+  const { ref, step } = useScene([500, 1700, 2900, 4100, 5700, 7200, 8600, 9900], 5000);
+  return (
+    <section className="asking" id="ask">
+      <div className="wrap st-in">
+        <div className="st-copy">
+          <h2>Nobody has it listed? Relay <em>asks the sellers</em>.</h2>
+          <p>Most of what Nigerians sell was never put online. It’s in a shop, in a chat or on a Status you missed.</p>
+          <p>Relay asks sellers who stock that kind of thing. When one says yes, you get the photo and price with a Buy button.</p>
+          <p className="st-small">Sellers see your photo and your area. They don’t see your number until you order.</p>
+        </div>
+        <div className="st-phones" ref={ref}>
+          <div className="st-ph a"><span className="st-lbl">Your phone</span>
+            <Phone device="android" maxWidth={270} label="A shopper asks for a gown nobody has listed, and a seller's offer arrives with a Buy button">
+              <AskPhone device="android" time="16:20" subtitle="Find anything near you" typing={step === 1}>
+                {step >= 1 && <Row side="out" time="16:20">orange ankara gown</Row>}
+                {step >= 2 && <Row side="in" gap time="16:20">No shop on Relay has "orange ankara gown" yet 😕 Want me to ask sellers who might?</Row>}
+                {step >= 2 && <Buttons items={['Ask sellers']} />}
+                {step >= 3 && <Row side="out" gap time="16:20">Ask sellers</Row>}
+                {step >= 3 && <Row side="in" gap time="16:20">Asked 6 sellers for <b>orange ankara gown</b> 👍 I’ll message you here when one has it.</Row>}
+                {step >= 8 && <Bubble side="in" img={P('dress-orange-sleeve')} time="16:31">House of Zee has it 👇<br /><b>Orange ankara gown</b><br />₦27,000<br />House of Zee · Ojuelegba</Bubble>}
+                {step >= 8 && <Buttons items={['Buy']} />}
+              </AskPhone>
+            </Phone>
+          </div>
+          <div className="st-ph b"><span className="st-lbl">A seller’s phone</span>
+            <Phone device="iphone" maxWidth={270} label="A seller is asked for the gown, says yes and sends a photo with the price">
+              <AskPhone device="iphone" time="16:29" subtitle="Your shop assistant" typing={step === 6}>
+                {step >= 4 && <Row side="in" gap time="16:20">🛍️ A buyer in Surulere wants <b>orange ankara gown</b>. Do you have it?</Row>}
+                {step >= 4 && <Buttons items={['Yes, I have it', 'No']} />}
+                {step >= 5 && <Row side="out" gap time="16:28">Yes, I have it</Row>}
+                {step >= 5 && <Row side="in" gap time="16:28">Send its photo with the price as the caption, e.g. <b>18000</b>.</Row>}
+                {step >= 6 && <Bubble side="out" img={P('dress-orange-sleeve')} time="16:31">27000</Bubble>}
+                {step >= 7 && <Row side="in" gap time="16:31">Sent to the buyer 👍 <b>Orange ankara gown</b>, ₦27,000. It’s in your shop too.</Row>}
+              </AskPhone>
+            </Phone>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ── The seller's side starts here ──
+export function Sellers() {
+  return (
+    <section className="hx sell" id="sell">
+      <div className="wrap hx-in">
+        <h2 className="hx-h1">
+          <span className="hx-a">You sell? Meet buyers who <em>want it now.</em></span>
+        </h2>
+        <div className="hx-side">
+          <p>Your Status only reaches people who already have your number. Relay sends you people looking for what you sell.</p>
+          <p>Being listed is free. When a buyer wants something you haven’t listed, you get asked. Reply with a photo and a price. Send <b>SEARCH OFF</b> if you’d rather not be listed.</p>
+          <p>Then Relay answers the chat, takes the order and collects the payment for you, even at 2am.</p>
+          <div className="op-cta">
+            <a className="btn btn-lime" href={company.ctaHref}>Open my shop free</a>
+            <a className="link light" href="#day">See a day of orders ↓</a>
+          </div>
+        </div>
+        <div className="hx-feed"><Night /></div>
       </div>
     </section>
   );

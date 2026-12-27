@@ -5,7 +5,7 @@ import { Chat } from './components/Chat';
 import { PaymentMatch, Receipt } from './components/Infographics';
 import { DAY } from './demos/scripts';
 import { company } from './company';
-import { Opening, Reach, Status, Found, NoSite } from './sections';
+import { Opening, Asking, Sellers, Reach, Status, NoSite } from './sections';
 
 const ease: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -37,7 +37,7 @@ function Strip() {
       <div className="wrap strip-in">
         <a href="#top" className="brand"><Logo /><span>Relay</span></a>
         <div className="open">{t} in Nigeria</div>
-        <a className="btn btn-ink sm" href={company.ctaHref}>Start free</a>
+        <nav className="strip-nav"><a href="#sell">Sell on Relay</a><a className="btn btn-ink sm" href={company.shopHref}>Find something</a></nav>
       </div>
     </header>
   );
@@ -52,8 +52,9 @@ function MobileCta() {
       const close = document.querySelector('.close') as HTMLElement | null;
       const day = document.querySelector('.day') as HTMLElement | null;
       const end = close ? close.offsetTop - vh + 120 : Infinity;
+      const sell = document.querySelector('.sell') as HTMLElement | null;
       const inDay = !!day && y > day.offsetTop - vh * 0.5 && y < day.offsetTop + day.offsetHeight - vh * 0.6;
-      setShow(y > 640 && y < end && !inDay);
+      setShow(!!sell && y > sell.offsetTop + sell.offsetHeight - vh * 0.5 && y < end && !inDay);
     };
     on();
     window.addEventListener('scroll', on, { passive: true });
@@ -220,6 +221,9 @@ function Setup() {
 }
 
 const QA: [string, string][] = [
+  ['I’m buying. What does Relay cost me?', 'Searching is free. When you buy, you see the full total before you pay. Some sellers add the 4.5% fee to it and some pay it themselves.'],
+  ['What if nobody has what I want?', 'Relay asks sellers who might, and messages you when one has it.'],
+  ['I sell. What happens when a buyer wants something I haven’t listed?', 'You get a message asking if you have it. Send a photo and the price. The buyer sees it, and it goes into your shop.'],
   ['I already reply my DMs. Why do I need Relay?', 'You can’t reply at 2am, or while you’re busy with another customer. Relay replies for you, so you stop losing those orders.'],
   ['Do I need a website?', 'No. Your shop lives in your WhatsApp chat, so there’s no website to pay for and nothing new to learn.'],
   ['Do my customers need to download anything?', 'No. They chat with your number like they always do.'],
@@ -254,7 +258,7 @@ function Close() {
       <div className="wrap">
         <Rise className="close-in">
           <span className="close-time">It's {t}.</span>
-          <h2>Someone wants to buy from you right now.</h2>
+          <h2>Someone is looking for what you sell.</h2>
           <a className="btn btn-lime lg" href={company.ctaHref}>Open my shop free</a>
           <p>You pay nothing until your customer pays you.</p>
         </Rise>
@@ -267,7 +271,7 @@ function Footer() {
   return (
     <footer className="footer">
       <div className="wrap foot-in">
-        <div><a href="#top" className="brand light"><Logo size={36} /><span>Relay</span></a><p className="foot-line">Run your shop in WhatsApp.</p></div>
+        <div><a href="#top" className="brand light"><Logo size={36} /><span>Relay</span></a><p className="foot-line">Find it and buy it on WhatsApp.</p></div>
         <div className="foot-col"><h4>Company</h4><p>{company.legalName}</p><p>{company.address}</p><p><a href={`mailto:${company.email}`}>{company.email}</a></p>{company.phone && <p><a href={`tel:${company.phone.replace(/\s/g, '')}`}>{company.phone}</a></p>}</div>
         <div className="foot-col"><h4>Legal</h4><p><a href="/privacy">Privacy policy</a></p><p><a href="/terms">Terms of service</a></p><p><a href="/data-deletion">Delete your data</a></p></div>
       </div>
@@ -285,11 +289,12 @@ export default function App() {
       <Strip />
       <main>
         <Opening />
+        <Asking />
+        <Sellers />
         <Day />
         <Payments />
         <Reach />
         <Status />
-        <Found />
         <NoSite />
         <Phrasebook />
         <Cost />
