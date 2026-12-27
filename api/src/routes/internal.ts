@@ -9,7 +9,7 @@
 //   POST /api/v1/internal/connect/:businessId { "phoneNumberId": "...", "wabaId": "...", "accessToken": "..." }
 //   DELETE /api/v1/internal/connect/:businessId
 //                                            connecting a shop's own number without Embedded Signup
-//   GET  /api/v1/internal/shoppers?days=30   finding and buying: requests, filled, paid, came back
+//   GET  /api/v1/internal/shoppers?days=30   finding and buying: searches, found, paid, came back, most missing
 import { Hono } from 'hono';
 import { shopperStats } from '../services/shopper-stats';
 import { storeBridgeMedia } from '../services/bridge-media';

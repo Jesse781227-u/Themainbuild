@@ -14,18 +14,16 @@ import { randomId } from '../lib/crypto';
 import { adminConversationId, customerConversationId } from './conversations';
 
 // Template names live in config (they're created in Meta), resolved when the message is sent.
-export type TemplateKey = 'daily_summary' | 'broadcast' | 'receipt' | 'buyer_request';
+export type TemplateKey = 'daily_summary' | 'broadcast' | 'receipt';
 
 export interface OutboxMessage {
-  id: string; businessId: string; audience: 'customer' | 'owner' | 'shopper'; // shopper: from the shoppers' number (services/asks.ts)
-  channel: 'whatsapp' | 'instagram';
+  id: string; businessId: string; audience: 'customer' | 'owner'; channel: 'whatsapp' | 'instagram';
   to: string; conversationId: string; kind: string; text: string;
   status: 'pending' | 'sending' | 'sent' | 'blocked_window' | 'failed'; attempts: number;
   createdAt: string; leaseUntil?: string | null; sentAt?: string | null; providerMessageId?: string | null;
   // Sent instead of the text when the 24-hour window is closed. Body parameters fill the template's
   // {{1}}, {{2}}, … in order. Messages without one are not sent outside the window.
-  // payloads: ids for the template's quick-reply buttons, in order.
-  template?: { key: TemplateKey; params: string[]; payloads?: string[] } | null;
+  template?: { key: TemplateKey; params: string[] } | null;
   // Reply buttons under the text (a document, if any, goes on top as the header).
   buttons?: { id: string; title: string }[] | null; // Firestore keeps no arrays inside arrays
   // Smart Reach's paid route: this approved marketing template is the message (not a fallback).

@@ -1,5 +1,6 @@
 // Does finding and buying on Relay work? One row per search and per Buy tap (shopperEvents), and the
-// numbers from them: how many requests were filled, how many shoppers paid, how many came back.
+// numbers from them: how many searches found a listed item, how many shoppers paid, how many
+// came back, and what's most missing (which sellers to register next).
 // Read with GET /api/v1/internal/shoppers?days=30 (routes/internal.ts).
 import { C } from '../db';
 import type { Order } from '../domain/commerce';
@@ -7,7 +8,6 @@ import type { Firestore } from '../lib/firestore';
 import { randomId } from '../lib/crypto';
 import { log } from '../lib/logger';
 import { lagosDate } from '../lib/time';
-import type { Ask } from './asks';
 import { customerConversationId } from './conversations';
 
 interface ShopperEvent { phone: string; kind: 'search' | 'buy'; query?: string; photo?: boolean; found?: 'yes' | 'close' | 'no'; businessId?: string; productId?: string; at: string }
@@ -20,9 +20,7 @@ export async function recordShopperEvent(db: Firestore, e: Omit<ShopperEvent, 'a
 
 export async function shopperStats(db: Firestore, days = 30, now = new Date()) {
   const since = new Date(now.getTime() - days * 24 * 3_600_000).toISOString();
-  const [events, asks] = (await Promise.all([
-    db.query(C.shopperEvents, [['at', '>=', since]]), db.query(C.asks, [['createdAt', '>=', since]]),
-  ])) as unknown as [ShopperEvent[], Ask[]];
+  const events = (await db.query(C.shopperEvents, [['at', '>=', since]])) as unknown as ShopperEvent[];
   const searches = events.filter(e => e.kind === 'search');
   const daysOf = new Map<string, Set<string>>();
   for (const e of events) daysOf.set(e.phone, (daysOf.get(e.phone) ?? new Set()).add(lagosDate(new Date(e.at))));
@@ -43,8 +41,6 @@ export async function shopperStats(db: Firestore, days = 30, now = new Date()) {
     cameBack: [...daysOf.values()].filter(d => d.size > 1).length, // on two or more different days
     searches: searches.length,
     foundListed: searches.filter(e => e.found === 'yes').length,
-    askedSellers: asks.length,
-    filledBySellers: asks.filter(a => a.offers > 0).length,
     buyTaps: events.filter(e => e.kind === 'buy').length,
     buyers: buyers.size, paidOrders, paidKobo,
     mostMissing: [...missing].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([query, times]) => ({ query, times })),

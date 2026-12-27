@@ -5,7 +5,7 @@ import { Chat } from './components/Chat';
 import { PaymentMatch, Receipt } from './components/Infographics';
 import { DAY } from './demos/scripts';
 import { company } from './company';
-import { Opening, Asking, Sellers, Reach, Status, NoSite } from './sections';
+import { Opening, Sellers, Reach, Status, NoSite } from './sections';
 
 const ease: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -222,8 +222,6 @@ function Setup() {
 
 const QA: [string, string][] = [
   ['I’m buying. What does Relay cost me?', 'Searching is free. When you buy, you see the full total before you pay. Some sellers add the 4.5% fee to it and some pay it themselves.'],
-  ['What if nobody has what I want?', 'Relay asks sellers who might, and messages you when one has it.'],
-  ['I sell. What happens when a buyer wants something I haven’t listed?', 'You get a message asking if you have it. Send a photo and the price. The buyer sees it, and it goes into your shop.'],
   ['I already reply my DMs. Why do I need Relay?', 'You can’t reply at 2am, or while you’re busy with another customer. Relay replies for you, so you stop losing those orders.'],
   ['Do I need a website?', 'No. Your shop lives in your WhatsApp chat, so there’s no website to pay for and nothing new to learn.'],
   ['Do my customers need to download anything?', 'No. They chat with your number like they always do.'],
@@ -289,7 +287,6 @@ export default function App() {
       <Strip />
       <main>
         <Opening />
-        <Asking />
         <Sellers />
         <Day />
         <Payments />
